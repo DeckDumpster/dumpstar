@@ -1467,11 +1467,8 @@ fn ci_entry_installs_sccache_before_ci_sh_requires_it() {
 fn testenv_tier_line(tier: &str, key: &str) -> String {
     let header = format!("[tier.{tier}]");
     let prefix = format!("{key} = ");
-    read(".spira/testenv.toml")
-        .lines()
-        .skip_while(|line| *line != header)
-        .skip(1)
-        .take_while(|line| !line.starts_with('['))
+    table(&read(".spira/testenv.toml"), &header)
+        .iter()
         .find_map(|line| line.strip_prefix(&prefix))
         .unwrap_or_else(|| panic!("{header} has no {key} line"))
         .to_owned()

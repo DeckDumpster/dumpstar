@@ -102,6 +102,15 @@ bytes = "1"
 # reqwest → rustls), so no new native-code dependency is added.
 jsonwebtoken = "9"
 
+# sp-enowon.1.2: full DWARF was 84-89% of each test executable, and the rust tier
+# links them all on every run, under a 600s suite cap. `test` inherits `dev`.
+# Line tables keep file:line in our panics and backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 strip = true
 lto = "thin"

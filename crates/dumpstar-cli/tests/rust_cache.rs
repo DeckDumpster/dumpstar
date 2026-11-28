@@ -522,6 +522,25 @@ fn ci_sh_and_image_lib_sh_use_the_cache() {
     assert!(code("deploy/image-lib.sh").contains("dumpstar_rust_cache_buildargs"));
 }
 
+/// The lines of one TOML table: after its header, up to the next header.
+fn table<'a>(toml: &'a str, header: &str) -> Vec<&'a str> {
+    let mut lines = toml.lines().map(str::trim);
+    assert!(lines.any(|line| line == header), "no {header} table");
+    lines.take_while(|line| !line.starts_with('[')).collect()
+}
+
+/// Full DWARF made up most of each test executable, and the rust tier links
+/// them all on every run, under a suite cap.
+#[test_id(th3hcy2)]
+#[test]
+fn the_test_profile_keeps_only_line_tables() {
+    let manifest = code("Cargo.toml");
+    let dev = table(&manifest, "[profile.dev]");
+    assert!(dev.contains(&r#"debug = "line-tables-only""#), "{dev:?}");
+    let deps = table(&manifest, r#"[profile.dev.package."*"]"#);
+    assert!(deps.contains(&"debug = false"), "{deps:?}");
+}
+
 #[test_id(th0boj0)]
 #[test]
 fn an_image_whose_closure_cannot_be_listed_is_not_built_cold_when_required() {
@@ -1448,11 +1467,8 @@ fn ci_entry_installs_sccache_before_ci_sh_requires_it() {
 fn testenv_tier_line(tier: &str, key: &str) -> String {
     let header = format!("[tier.{tier}]");
     let prefix = format!("{key} = ");
-    read(".spira/testenv.toml")
-        .lines()
-        .skip_while(|line| *line != header)
-        .skip(1)
-        .take_while(|line| !line.starts_with('['))
+    table(&read(".spira/testenv.toml"), &header)
+        .iter()
         .find_map(|line| line.strip_prefix(&prefix))
         .unwrap_or_else(|| panic!("{header} has no {key} line"))
         .to_owned()

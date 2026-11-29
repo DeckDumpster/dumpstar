@@ -291,8 +291,8 @@ pub struct Pick {
 
 impl Pick {
     /// 0 for a named printing, then finish and variant together, then one of
-    /// them, then nothing: demands are filled in this order so a narrow one
-    /// is never starved by a broad one.
+    /// them, then nothing: a copy is offered to selectors in this order, so
+    /// when copies run out the broad one is reported short.
     fn specificity(&self) -> u8 {
         if self.printing_id.is_some() {
             0
@@ -478,6 +478,36 @@ fn log_move(
     Ok(())
 }
 
+/// Place `copy` with a selector it fits that still wants one, moving copies
+/// already placed to other selectors if that makes room. A placed copy is
+/// never dropped, so offering copies most preferred first fills as many
+/// places as any assignment could, from the most preferred copies that can.
+fn place(
+    copy: usize,
+    fits: &impl Fn(usize, usize) -> bool,
+    needs: &[u32],
+    placed: &mut [Vec<usize>],
+    seen: &mut [bool],
+) -> bool {
+    for pick in 0..needs.len() {
+        if seen[pick] || !fits(copy, pick) {
+            continue;
+        }
+        seen[pick] = true;
+        if placed[pick].len() < needs[pick] as usize {
+            placed[pick].push(copy);
+            return true;
+        }
+        for i in 0..placed[pick].len() {
+            if place(placed[pick][i], fits, needs, placed, seen) {
+                placed[pick][i] = copy;
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Replace a deck's lines with `lines` in one transaction, reserving a
 /// concrete owned copy for every card asked for.
 ///
@@ -538,22 +568,31 @@ pub(crate) fn set_lines_in(conn: &Connection, deck_id: i64, lines: &[Line]) -> R
             .into_iter()
             .filter(|r| r.1.is_none() || r.1 == Some(deck_id))
             .collect();
-        let mut taken = vec![false; usable.len()];
         let mut order: Vec<(&&Pick, &u32)> = picks.iter().collect();
         order.sort_by_key(|(p, _)| p.specificity());
-        for (pick, need) in order {
-            let mut got = 0;
-            for (i, r) in usable.iter().enumerate() {
-                if got == *need {
-                    break;
-                }
-                if !taken[i] && pick.matches(&r.3, &r.4, &r.5) {
-                    taken[i] = true;
-                    got += 1;
-                    keep.push((r.0, r.1, r.2));
-                }
-            }
-            if got == *need {
+        let needs: Vec<u32> = order.iter().map(|(_, need)| **need).collect();
+        let fits = |copy: usize, pick: usize| {
+            let r = &usable[copy];
+            order[pick].0.matches(&r.3, &r.4, &r.5)
+        };
+        let mut placed = vec![Vec::new(); needs.len()];
+        for copy in 0..usable.len() {
+            place(
+                copy,
+                &fits,
+                &needs,
+                &mut placed,
+                &mut vec![false; needs.len()],
+            );
+        }
+        for ((pick, need), copies) in order.iter().zip(&placed) {
+            keep.extend(
+                copies
+                    .iter()
+                    .map(|&i| (usable[i].0, usable[i].1, usable[i].2)),
+            );
+            let got = copies.len() as u32;
+            if got == **need {
                 continue;
             }
             let label = pick.label();
@@ -569,7 +608,7 @@ pub(crate) fn set_lines_in(conn: &Connection, deck_id: i64, lines: &[Line]) -> R
                 } else {
                     format!(" {label}")
                 };
-                format!("own {} more{kind} or lower the quantity", need - got)
+                format!("own {} more{kind} or lower the quantity", *need - got)
             } else {
                 let names: Vec<String> = held_by
                     .iter()
@@ -588,7 +627,7 @@ pub(crate) fn set_lines_in(conn: &Connection, deck_id: i64, lines: &[Line]) -> R
             };
             short.push(ShortLine {
                 card_id: (*card).to_string(),
-                needed: *need,
+                needed: **need,
                 owned,
                 reserved_elsewhere: elsewhere,
                 available: got,
@@ -1473,6 +1512,54 @@ mod tests {
         assert_eq!(held_ids(&conn, a), vec![2, 3]);
         set_lines(&conn, a, &[line("C1", 2)]).unwrap();
         assert_eq!(held_ids(&conn, a), vec![2, 3]);
+    }
+
+    #[test_id(tsuba4r)]
+    #[test]
+    fn rerunning_overlapping_selectors_keeps_a_copy_that_left_a_binder() {
+        let (_d, shared, _u, conn, a, _b) = stocked(0);
+        let s = open_shared(&shared).unwrap();
+        for (id, number, variant, finish) in [
+            ("C1-hs-foil", "101", "Hyperspace", "Foil"),
+            ("C1-hs", "101", "Hyperspace", "Normal"),
+            ("C1-foil", "1", "Standard", "Foil"),
+        ] {
+            crate::testkit::printing(&s, id, "C1", "SOR", number, variant, finish);
+        }
+        conn.execute(
+            "INSERT INTO binders (id, name, created_at, updated_at) VALUES (7, 'B', 'x', 'x')",
+            [],
+        )
+        .unwrap();
+        let own = |printing: &str, binder: Option<i64>| {
+            conn.execute(
+                "INSERT INTO collection (printing_id, binder_id, acquired_at, source) VALUES (?1, ?2, 'x', 'manual_id')",
+                params![printing, binder],
+            )
+            .unwrap();
+        };
+        own("C1-hs-foil", Some(7));
+        own("C1-hs", None);
+        let lines = [
+            pick_line(1, None, Some("Foil")),
+            Line {
+                pick: Pick {
+                    variant: Some("Hyperspace".into()),
+                    ..Default::default()
+                },
+                ..line("C1", 1)
+            },
+        ];
+        set_lines(&conn, a, &lines).unwrap();
+        assert_eq!(held_ids(&conn, a), vec![1, 2]);
+        own("C1-foil", None);
+
+        assert_eq!(
+            set_lines(&conn, a, &lines).unwrap(),
+            SetLines::Set { reserved: 2 }
+        );
+
+        assert_eq!(held_ids(&conn, a), vec![1, 2]);
     }
 
     #[test_id(t9qhnxo)]

@@ -2675,6 +2675,7 @@ mod tests {
             for body in [
                 ADD_CARD,
                 ADD_CARD,
+                ADD_CARD,
                 r#"{"printing_id":"SOR-2-normal","source":"manual_id"}"#,
             ] {
                 let r = site.send("POST", "/api/collection", Some(body)).await;
@@ -2707,7 +2708,7 @@ mod tests {
             site.tool(
                 &alice,
                 "set_deck_lines",
-                json!({"id": b, "lines": [{"card_id": "SOR-2", "qty": 1}]}),
+                json!({"id": b, "lines": [{"card_id": "SOR-2", "qty": 1}, {"card_id": "SOR-1", "qty": 1}]}),
             )
             .await
             .unwrap();
@@ -2731,6 +2732,7 @@ mod tests {
             let held = luke.iter().find(|c| c.1 == Some(a)).unwrap().0;
             let free = luke.iter().find(|c| c.1.is_none()).unwrap().0;
             let han = copies("SOR-2").await[0].0;
+            let theirs = luke.iter().find(|c| c.1 == Some(b)).unwrap().0;
             let before = (copies("SOR-1").await, copies("SOR-2").await);
 
             for (args, why) in [
@@ -2743,8 +2745,8 @@ mod tests {
                     "out not in deck",
                 ),
                 (
-                    json!({"id": b, "out_copy_id": han, "in_copy_id": held}),
-                    "in held by a deck",
+                    json!({"id": a, "out_copy_id": held, "in_copy_id": theirs}),
+                    "in held by another deck",
                 ),
             ] {
                 assert!(
@@ -4140,6 +4142,113 @@ mod tests {
                     "only the Foil is held: {printing} {deck_id}"
                 );
             }
+        }
+
+        /// Overlapping selectors on one card are filled whenever any assignment of owned
+        /// copies satisfies them, `get_deck` shows each copy as `get_card` does, and
+        /// re-running identical lines leaves every reservation where it was (sp-w076lo).
+        #[test_id(td5oo0a)]
+        #[tokio::test]
+        async fn set_deck_lines_rerun_with_identical_lines_keeps_every_copy() {
+            let foil = format!(
+                "{SECOND_CARD} INSERT INTO printings (printing_id, card_id, set_code, number, variant, finish) \
+                   VALUES ('SOR-1-foil', 'SOR-1', 'SOR', '1', 'Standard', 'Foil');"
+            );
+            let mut site = Site::with_catalog(&["alice"], &foil).await;
+            site.sign_in(member("alice@example.com")).await;
+            let add_foil = r#"{"printing_id":"SOR-1-foil","source":"manual_id"}"#;
+            // The Foil goes in first, so a Standard line reaches for it first.
+            for body in [add_foil, ADD_CARD] {
+                let r = site.send("POST", "/api/collection", Some(body)).await;
+                assert_eq!(r.status(), StatusCode::CREATED);
+            }
+            let alice = site.token_for("alice@example.com");
+            let deck = site
+                .tool(
+                    &alice,
+                    "create_deck",
+                    json!({"name": "Pack", "format": "x"}),
+                )
+                .await
+                .unwrap()["deck"]["id"]
+                .as_i64()
+                .unwrap();
+            // (copy id, deck id) of every copy of the card.
+            async fn reservations(site: &Site, token: &str) -> Vec<(i64, Option<i64>)> {
+                site.tool(token, "get_card", json!({"id": "SOR-1"}))
+                    .await
+                    .unwrap()["copies"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| (c["copy_id"].as_i64().unwrap(), c["deck_id"].as_i64()))
+                    .collect()
+            }
+            let selected = json!([
+                {"card_id": "SOR-1", "qty": 1, "variant": "Standard"},
+                {"card_id": "SOR-1", "qty": 1, "finish": "Foil"},
+            ]);
+            assert_eq!(
+                site.tool(
+                    &alice,
+                    "set_deck_lines",
+                    json!({"id": deck, "lines": selected})
+                )
+                .await
+                .unwrap()["reserved"],
+                2
+            );
+            let pulled = reservations(&site, &alice).await;
+            // Spare copies of both finishes arrive; the pulled ones stay.
+            for body in [ADD_CARD, add_foil] {
+                let r = site.send("POST", "/api/collection", Some(body)).await;
+                assert_eq!(r.status(), StatusCode::CREATED);
+            }
+            let stocked = reservations(&site, &alice).await;
+            assert_eq!(stocked[..2], pulled[..]);
+            for lines in [selected, json!([{"card_id": "SOR-1", "qty": 2}])] {
+                site.tool(
+                    &alice,
+                    "set_deck_lines",
+                    json!({"id": deck, "lines": lines}),
+                )
+                .await
+                .unwrap();
+                assert_eq!(reservations(&site, &alice).await, stocked, "{lines}");
+            }
+
+            let card = site
+                .tool(&alice, "get_card", json!({"id": "SOR-1"}))
+                .await
+                .unwrap();
+            let got = site
+                .tool(&alice, "get_deck", json!({"id": deck}))
+                .await
+                .unwrap();
+            let want: Vec<Value> = card["copies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|c| c["deck_id"] == deck)
+                .map(|c| {
+                    let p = card["printings"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|p| p["printing_id"] == c["printing_id"])
+                        .unwrap();
+                    json!({
+                        "copy_id": c["copy_id"], "printing_id": c["printing_id"],
+                        "set": p["set"], "number": p["number"],
+                        "variant": p["variant"], "finish": p["finish"],
+                    })
+                })
+                .collect();
+            assert_eq!(got["lines"][0]["copies"], json!(want));
+            let mut finishes: Vec<&str> =
+                want.iter().map(|c| c["finish"].as_str().unwrap()).collect();
+            finishes.sort_unstable();
+            assert_eq!(finishes, ["Foil", "Normal"]);
         }
 
         const THIRD_CARD: &str = "INSERT INTO printings (printing_id, card_id, set_code, number, variant, finish) \

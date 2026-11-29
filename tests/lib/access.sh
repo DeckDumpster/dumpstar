@@ -15,9 +15,10 @@
 #   access_env_file <dir> <file>   the same as an EnvironmentFile
 #   access_token <dir> <email>     a signed token for <email>
 #   access_stop                    stop the server access_start launched
-#   access_unit_start <dir> <prefix> [bin]
+#   access_unit_start <dir> <prefix> <anchor-pid> [bin]
 #                                  serve a JWKS from <dir> as a transient user
-#                                  unit that outlives the caller; the unit name is
+#                                  unit that outlives the caller and exits when
+#                                  process <anchor-pid> ends; the unit name is
 #                                  <prefix>-<pid>-<random> (never shared between
 #                                  runs), recorded in <dir>/../test-jwks.unit and
 #                                  set as ACCESS_UNIT
@@ -74,8 +75,9 @@ access_start() { # access_start <dir>
 	access_load "$1"
 }
 
-access_unit_start() { # access_unit_start <dir> <prefix> [bin]
-	local dir="$1" prefix="$2" bin="${3:-}" rec="$1/../test-jwks.unit" out rc old
+access_unit_start() { # access_unit_start <dir> <prefix> <anchor-pid> [bin]
+	local dir="$1" prefix="$2" anchor="${3:?access_unit_start: the anchor pid is required}" bin="${4:-}"
+	local rec="$1/../test-jwks.unit" out rc old
 	mkdir -p "$dir"
 	if [[ -f "$rec" ]]; then
 		old="$(cat "$rec")"
@@ -92,7 +94,7 @@ access_unit_start() { # access_unit_start <dir> <prefix> [bin]
 	set +e
 	out="$(systemd-run --user --quiet --unit "$ACCESS_UNIT" \
 		${bin:+--setenv=DUMPSTAR_TEST_JWKS_BIN="$bin"} \
-		bash "${ACCESS_LIB_DIR}/test-jwks.sh" serve "$dir" 2>&1)"
+		bash "${ACCESS_LIB_DIR}/test-jwks.sh" serve "$dir" --exit-with "$anchor" 2>&1)"
 	rc=$?
 	set -e
 	if [[ $rc -ne 0 ]]; then

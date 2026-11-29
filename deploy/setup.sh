@@ -130,8 +130,10 @@ dumpstar_scaffold_config "$INSTANCE"
 # server checks a JWT on every /api request and has no bypass, so the instance
 # is started WITH Access configured and the UI tests present a token signed by
 # the key in ${LS_CONF_DIR}/test-jwks (UI_TEST_JWKS_DIR). The JWKS server is a
-# transient user unit so it outlives this script; its unique name is recorded in
-# ${LS_CONF_DIR}/test-jwks.unit and stopped by access_unit_stop.
+# transient user unit so it outlives this script. It lives as long as the process
+# that ran this script (or DUMPSTAR_TEST_RUN_PID, for a longer-lived owner), or
+# until teardown: its unique name is recorded in ${LS_CONF_DIR}/test-jwks.unit and
+# stopped by access_unit_stop.
 if [ "$TEST" = true ]; then
     # shellcheck source=tests/lib/access.sh
     . "$REPO_DIR/tests/lib/access.sh"
@@ -143,7 +145,8 @@ if [ "$TEST" = true ]; then
     TEST_JWKS_BIN="$(bash "$REPO_DIR/tests/lib/test-jwks.sh" build)"
     # The unit name is unique per run (concurrent lanes never collide) and recorded
     # in ${LS_CONF_DIR}/test-jwks.unit, where the next setup and access_unit_stop find it.
-    access_unit_start "$TEST_JWKS_DIR" "dumpstar-test-jwks-${INSTANCE}" "$TEST_JWKS_BIN" || exit 1
+    access_unit_start "$TEST_JWKS_DIR" "dumpstar-test-jwks-${INSTANCE}" \
+        "${DUMPSTAR_TEST_RUN_PID:-$PPID}" "$TEST_JWKS_BIN" || exit 1
     TEST_JWKS_UNIT="$ACCESS_UNIT"
     access_env_file "$TEST_JWKS_DIR" "${LS_CONF_DIR}/access.env"
     echo "    Test Access config written to ${LS_CONF_DIR}/access.env (JWKS unit ${TEST_JWKS_UNIT})."

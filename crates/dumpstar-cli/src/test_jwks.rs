@@ -8,13 +8,16 @@
 //! relays its JWKS onto the public port the containers reach and answers
 //! `issue` over a loopback-only mint port recorded in `jwks.json`.
 
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use dumpster_kit_tenancy::testing::TestAccessFixture;
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
+use tokio::io::unix::AsyncFd;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, Interest, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
 
 #[derive(Parser)]
@@ -28,7 +31,12 @@ pub struct Args {
 enum Cmd {
     /// Write <dir>/jwks.json, then serve the JWKS until killed
     /// (on PDH_JWKS_PORT, or a random port).
-    Serve { dir: PathBuf },
+    Serve {
+        dir: PathBuf,
+        /// Exit when this process ends, however it ends.
+        #[arg(long, value_name = "PID", value_parser = clap::value_parser!(i32).range(1..))]
+        exit_with: Option<i32>,
+    },
     /// Print a token for <email> from the issuer serving <dir>.
     #[command(alias = "mint")]
     Issue {
@@ -43,7 +51,7 @@ enum Cmd {
 pub fn run(args: Args) -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
     match args.command {
-        Cmd::Serve { dir } => rt.block_on(serve(dir)),
+        Cmd::Serve { dir, exit_with } => rt.block_on(serve(dir, exit_with)),
         Cmd::Issue { dir, email, forged } => {
             println!("{}", rt.block_on(issue(&dir, &email, forged))?);
             Ok(())
@@ -51,7 +59,28 @@ pub fn run(args: Args) -> Result<()> {
     }
 }
 
-async fn serve(dir: PathBuf) -> Result<()> {
+/// A pidfd for the live process `pid`; it turns readable when that process ends.
+fn watch(pid: i32) -> Result<AsyncFd<OwnedFd>> {
+    let target = Pid::from_raw(pid).context("--exit-with: not a pid")?;
+    let fd = pidfd_open(target, PidfdFlags::empty())
+        .with_context(|| format!("--exit-with: cannot watch pid {pid}"))?;
+    Ok(AsyncFd::with_interest(fd, Interest::READABLE)?)
+}
+
+/// Wait for the watched process to end; forever when there is none.
+async fn ended(anchor: Option<AsyncFd<OwnedFd>>) -> Result<()> {
+    match anchor {
+        Some(fd) => {
+            let _ready = fd.readable().await?;
+            Ok(())
+        }
+        None => std::future::pending().await,
+    }
+}
+
+async fn serve(dir: PathBuf, exit_with: Option<i32>) -> Result<()> {
+    // Opened first: an anchor already gone must fail before jwks.json says ready.
+    let anchor = exit_with.map(watch).transpose()?;
     std::fs::create_dir_all(&dir)?;
     let fx = TestAccessFixture::new().await;
     let upstream = fx
@@ -95,6 +124,13 @@ async fn serve(dir: PathBuf) -> Result<()> {
         }
     });
 
+    tokio::select! {
+        r = ended(anchor) => r,
+        r = serve_mint(mint, fx) => r,
+    }
+}
+
+async fn serve_mint(mint: TcpListener, fx: TestAccessFixture) -> Result<()> {
     loop {
         let (mut sock, _) = mint.accept().await?;
         let mut buf = [0u8; 4096];

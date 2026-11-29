@@ -348,7 +348,8 @@ pub struct ShortLine {
     pub finish: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
-    /// The other decks holding the owned copies, with how many each holds.
+    /// The other decks holding owned copies the selector matches, with how
+    /// many of those each holds.
     pub held_by: Vec<DeckHold>,
     /// The next step, naming the decks to free the card from.
     pub hint: String,
@@ -564,8 +565,8 @@ pub(crate) fn set_lines_in(conn: &Connection, deck_id: i64, lines: &[Line]) -> R
             .iter()
             .filter(|r| r.1.is_some_and(|d| d != deck_id))
             .count() as u32;
-        let usable: Vec<Row> = rows
-            .into_iter()
+        let usable: Vec<&Row> = rows
+            .iter()
             .filter(|r| r.1.is_none() || r.1 == Some(deck_id))
             .collect();
         let mut order: Vec<(&&Pick, &u32)> = picks.iter().collect();
@@ -596,11 +597,18 @@ pub(crate) fn set_lines_in(conn: &Connection, deck_id: i64, lines: &[Line]) -> R
                 continue;
             }
             let label = pick.label();
+            // Only a copy this selector matches is worth freeing.
+            let mut matching: HashMap<i64, u32> = HashMap::new();
+            for r in rows.iter().filter(|r| pick.matches(&r.3, &r.4, &r.5)) {
+                if let Some(d) = r.1.filter(|d| *d != deck_id) {
+                    *matching.entry(d).or_default() += 1;
+                }
+            }
             let held_by: Vec<DeckHold> = holders(conn, &[(*card).to_string()])?
                 .remove(*card)
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|h| h.id != deck_id)
+                .filter_map(|h| matching.get(&h.id).map(|&qty| DeckHold { qty, ..h }))
                 .collect();
             let hint = if held_by.is_empty() {
                 let kind = if label.is_empty() {
@@ -1475,6 +1483,37 @@ mod tests {
         assert_eq!(short[0].variant.as_deref(), Some("Hyperspace"));
         assert_eq!(short[0].finish.as_deref(), Some("Foil"));
         assert_eq!(short[0].available, 1);
+    }
+
+    #[test_id(ta6yw0s)]
+    #[test]
+    fn a_short_selector_names_only_decks_holding_a_matching_copy() {
+        let (conn, a, b) = stocked_with_foil();
+        // B holds a Normal copy, which can never fill a Foil line.
+        set_lines(&conn, b, &[line("C1", 1)]).unwrap();
+        let SetLines::Short(short) =
+            set_lines(&conn, a, &[pick_line(2, None, Some("Foil"))]).unwrap()
+        else {
+            panic!("expected short")
+        };
+        assert_eq!(short[0].held_by, vec![]);
+        assert_eq!(short[0].hint, "own 1 more Foil or lower the quantity");
+
+        // B holds two Normals and the Foil; only the Foil is worth freeing.
+        set_lines(&conn, b, &[line("C1", 3)]).unwrap();
+        let SetLines::Short(short) =
+            set_lines(&conn, a, &[pick_line(1, None, Some("Foil"))]).unwrap()
+        else {
+            panic!("expected short")
+        };
+        assert_eq!(
+            short[0].held_by,
+            vec![DeckHold {
+                id: b,
+                name: "B".into(),
+                qty: 1
+            }]
+        );
     }
 
     #[test_id(tl89k4s)]

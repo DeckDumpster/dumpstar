@@ -2677,6 +2677,7 @@ mod tests {
                 ADD_CARD,
                 ADD_CARD,
                 r#"{"printing_id":"SOR-2-normal","source":"manual_id"}"#,
+                r#"{"printing_id":"SOR-2-normal","source":"manual_id"}"#,
             ] {
                 let r = site.send("POST", "/api/collection", Some(body)).await;
                 assert_eq!(r.status(), StatusCode::CREATED);
@@ -2731,28 +2732,30 @@ mod tests {
             let luke = copies("SOR-1").await;
             let held = luke.iter().find(|c| c.1 == Some(a)).unwrap().0;
             let free = luke.iter().find(|c| c.1.is_none()).unwrap().0;
-            let han = copies("SOR-2").await[0].0;
+            let hans = copies("SOR-2").await;
+            let free_han = hans.iter().find(|c| c.1.is_none()).unwrap().0;
             let theirs = luke.iter().find(|c| c.1 == Some(b)).unwrap().0;
             let before = (copies("SOR-1").await, copies("SOR-2").await);
 
-            for (args, why) in [
+            for (args, why, says) in [
                 (
-                    json!({"id": a, "out_copy_id": held, "in_copy_id": han}),
+                    json!({"id": a, "out_copy_id": held, "in_copy_id": free_han}),
                     "different card",
+                    "same card",
                 ),
                 (
                     json!({"id": a, "out_copy_id": free, "in_copy_id": held}),
                     "out not in deck",
+                    "is not in deck",
                 ),
                 (
                     json!({"id": a, "out_copy_id": held, "in_copy_id": theirs}),
                     "in held by another deck",
+                    "is held by deck",
                 ),
             ] {
-                assert!(
-                    site.tool(&alice, "swap_deck_copy", args).await.is_err(),
-                    "{why}"
-                );
+                let err = site.tool(&alice, "swap_deck_copy", args).await.unwrap_err();
+                assert!(err.contains(says), "{why}: {err}");
                 assert_eq!(
                     (copies("SOR-1").await, copies("SOR-2").await),
                     before,

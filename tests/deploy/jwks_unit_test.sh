@@ -20,7 +20,9 @@ fi
 
 PREFIX="dumpstar-test-jwks-unittest-$$"
 ROOT="$(mktemp -d)"
+anchor=""
 cleanup() {
+	[[ -z "$anchor" ]] || kill -9 "$anchor" 2>/dev/null || true
 	for d in a b c e; do access_unit_stop "$ROOT/$d/jwks" 2>/dev/null || true; done
 	systemctl --user stop "$PREFIX" 2>/dev/null || true
 	systemctl --user reset-failed "$PREFIX" 2>/dev/null || true
@@ -63,12 +65,13 @@ access_unit_stop "$ROOT/d/jwks"
 
 echo "==> a killed run leaves no JWKS unit"
 mkdir -p "$ROOT/e/jwks"
-bash -c 'sleep 600' &
+bash -c 'sleep infinity' &
 anchor=$!
 access_unit_start "$ROOT/e/jwks" "$PREFIX" "$anchor" "$BIN" || fail "start refused with a live anchor"
 systemctl --user is-active --quiet "$ACCESS_UNIT" || fail "positive control: the unit should be active"
 kill -9 "$anchor"
 wait "$anchor" 2>/dev/null || true
+anchor=""
 for _ in $(seq 1 50); do
 	systemctl --user is-active --quiet "$ACCESS_UNIT" || break
 	sleep 0.1

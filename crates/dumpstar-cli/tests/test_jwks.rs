@@ -1,6 +1,9 @@
 //! The Rust test Access issuer against the verifier the server runs
 //! (dumpster-kit-tenancy's `AccessState`): its token is accepted, a token
-//! signed by a key the JWKS does not publish is rejected.
+//! signed by a key the JWKS does not publish is rejected. The behaviour under
+//! test is a real server process (and, for `--exit-with`, its exit when another
+//! process dies), so this spawns binaries: a justified exception to
+//! law-a-unit-test-calls-no-binary.
 
 #[macro_use]
 extern crate spira_test_id;

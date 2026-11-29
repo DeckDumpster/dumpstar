@@ -78,7 +78,7 @@ trap cleanup EXIT
 
 # A kept instance outlives this script, so its test issuer is tied to whoever ran it.
 if [ "$KEEP" = true ]; then
-    export DUMPSTAR_TEST_RUN_PID="${DUMPSTAR_TEST_RUN_PID:-$PPID}"
+    export DUMPSTAR_TEST_RUN_PID="$PPID"
 fi
 
 echo "==> Building and starting the fixture instance '${INSTANCE}'..."

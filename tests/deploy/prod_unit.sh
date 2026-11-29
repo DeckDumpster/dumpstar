@@ -70,6 +70,12 @@ log "setup: a --test instance on loopback port ${APP_PORT}"
 bash "$REPO_DIR/deploy/teardown.sh" "$INSTANCE" --purge >/dev/null 2>&1 || true
 bash "$REPO_DIR/deploy/setup.sh" "$INSTANCE" "$APP_PORT" --test
 
+# setup.sh ran as this script's child, so its test issuer must be tied to this
+# script: anchored to setup.sh itself it would already be gone (sp-utsdtw).
+JWKS_PID="$(systemctl --user show -p MainPID --value "$(cat "$CONF_DIR/test-jwks.unit")")"
+check "the test JWKS unit is anchored to the process that ran setup.sh" 1 \
+	"$(tr '\0' ' ' <"/proc/${JWKS_PID}/cmdline" | grep -c -- "--exit-with $$ " || true)"
+
 log "1. the unit starts and serves /health on loopback"
 systemctl --user start "$SERVICE" || { dump_unit_diagnostics "$SERVICE"; exit 1; }
 health() { curl -sf -m 3 -o /dev/null "http://127.0.0.1:${APP_PORT}/health"; }

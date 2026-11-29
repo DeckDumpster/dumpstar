@@ -4511,12 +4511,12 @@ mod tests {
                 .as_i64()
                 .unwrap();
             let one = json!({"lines": [{"card_id": "SOR-1", "qty": 2}]});
+            let split = json!([
+                {"card_id": "SOR-1", "qty": 1},
+                {"card_id": "SOR-1", "qty": 1, "zone": "sideboard"},
+            ]);
             let set = site
-                .tool(
-                    &alice,
-                    "set_deck_lines",
-                    json!({"id": a, "lines": one["lines"]}),
-                )
+                .tool(&alice, "set_deck_lines", json!({"id": a, "lines": split}))
                 .await
                 .unwrap();
             assert_eq!(set["reserved"], 2);
@@ -4578,13 +4578,30 @@ mod tests {
                 .expect("SOR-1 in get_deck cards");
             assert_eq!(in_deck["in_decks"], row["in_decks"]);
             let lines = deck["lines"].as_array().unwrap();
-            assert!(!lines.is_empty());
+            assert_eq!(lines.len(), 2);
+            let key = |c: &Value| (c["copy_id"].as_i64(), c["printing_id"].to_string());
+            let mut by_card = std::collections::BTreeMap::<&str, Vec<_>>::new();
+            let mut seen = std::collections::BTreeSet::new();
             for l in lines {
+                let held = l["copies"].as_array().expect("line lists its copies");
+                assert_eq!(held.len() as u64, l["reserved"].as_u64().unwrap());
+                for c in held {
+                    assert!(seen.insert(key(c)), "copy on two lines: {c}");
+                    assert_eq!(c["finish"], "Normal");
+                    assert!(c["set"].is_string() && c["number"].is_string());
+                    assert!(c["variant"].is_string());
+                }
+                let card_id = l["card_id"].as_str().unwrap();
+                by_card
+                    .entry(card_id)
+                    .or_default()
+                    .extend(held.iter().map(key));
+            }
+            for (card_id, held) in by_card {
                 let card = site
-                    .tool(&alice, "get_card", json!({"id": l["card_id"]}))
+                    .tool(&alice, "get_card", json!({"id": card_id}))
                     .await
                     .unwrap();
-                let key = |c: &Value| (c["copy_id"].clone(), c["printing_id"].clone());
                 let want: Vec<_> = card["copies"]
                     .as_array()
                     .unwrap()
@@ -4592,14 +4609,7 @@ mod tests {
                     .filter(|c| c["deck_id"] == a)
                     .map(key)
                     .collect();
-                let held = l["copies"].as_array().expect("line lists its copies");
-                assert_eq!(held.iter().map(key).collect::<Vec<_>>(), want);
-                assert_eq!(held.len() as u64, l["reserved"].as_u64().unwrap());
-                for c in held {
-                    assert_eq!(c["finish"], "Normal");
-                    assert!(c["set"].is_string() && c["number"].is_string());
-                    assert!(c["variant"].is_string());
-                }
+                assert_eq!(held, want);
             }
             // `copies` is not part of the digest: it holds with them stripped.
             let mut bare = deck["lines"].clone();

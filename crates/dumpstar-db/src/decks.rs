@@ -395,7 +395,7 @@ pub struct DeckLineState {
     pub card_id: String,
     pub zone: Zone,
     pub qty: u32,
-    /// Copies of this card (all zones) the deck holds now.
+    /// Copies of this card the deck holds, assigned to this line (see [`line_states`]).
     pub reserved: u32,
     /// Those copies, one per `reserved`, in collection order: which printing and finish.
     pub copies: Vec<HeldCopy>,
@@ -785,7 +785,10 @@ pub(crate) fn release_in(conn: &Connection, deck_id: i64) -> Result<u32> {
     Ok(held.len() as u32)
 }
 
-/// A deck's lines with the copies backing each card.
+/// A deck's lines with the copies backing each one. Copies carry no zone, so a
+/// card's held copies are split across its lines by position: in [`entries`]
+/// order (main first), each takes up to `qty` in collection order. The last
+/// line also takes any surplus, so every held copy is on exactly one line.
 pub fn line_states(conn: &Connection, deck_id: i64) -> Result<Vec<DeckLineState>> {
     let mut stmt = conn.prepare(
         "SELECT p.card_id, c.id, p.printing_id, p.set_code, p.number, p.variant, p.finish \
@@ -810,19 +813,28 @@ pub fn line_states(conn: &Connection, deck_id: i64) -> Result<Vec<DeckLineState>
         let (card_id, copy) = row?;
         held.entry(card_id).or_default().push(copy);
     }
-    Ok(entries(conn, deck_id)?
+    let mut states: Vec<DeckLineState> = entries(conn, deck_id)?
         .into_iter()
         .map(|e| {
-            let copies = held.get(&e.card_id).cloned().unwrap_or_default();
+            let copies = match held.get_mut(&e.card_id) {
+                Some(rest) => rest.drain(..rest.len().min(e.qty as usize)).collect(),
+                None => Vec::new(),
+            };
             DeckLineState {
-                reserved: copies.len() as u32,
+                reserved: 0,
                 copies,
                 card_id: e.card_id,
                 zone: e.zone,
                 qty: e.qty,
             }
         })
-        .collect())
+        .collect();
+    // Walking backwards, the first line met for a card is its last.
+    for s in states.iter_mut().rev() {
+        s.copies.extend(held.remove(&s.card_id).unwrap_or_default());
+        s.reserved = s.copies.len() as u32;
+    }
+    Ok(states)
 }
 
 /// Owned, reserved and available copies per game card. `card_ids` limits the
@@ -1723,37 +1735,62 @@ mod tests {
         );
     }
 
+    fn split_lines(main: u32, side: u32) -> [Line; 2] {
+        [
+            line("C1", main),
+            Line {
+                zone: Zone::Sideboard,
+                ..line("C1", side)
+            },
+        ]
+    }
+
+    fn line_copy_ids(conn: &Connection, deck_id: i64) -> Vec<Vec<i64>> {
+        line_states(conn, deck_id)
+            .unwrap()
+            .iter()
+            .map(|s| {
+                assert_eq!(s.reserved as usize, s.copies.len());
+                s.copies.iter().map(|c| c.copy_id).collect()
+            })
+            .collect()
+    }
+
     #[test_id(tpd0gp9)]
     #[test]
-    fn a_card_in_main_and_sideboard_shows_the_same_copies_on_both_lines() {
+    fn a_card_in_main_and_sideboard_splits_its_copies_across_the_lines() {
         let (_d, _s, _u, conn, a, _b) = stocked(4);
-        let both = [
-            line("C1", 2),
-            Line {
-                card_id: "C1".into(),
-                zone: Zone::Sideboard,
-                qty: 2,
-                pick: Pick::default(),
-            },
-        ];
         assert!(matches!(
-            set_lines(&conn, a, &both).unwrap(),
+            set_lines(&conn, a, &split_lines(2, 2)).unwrap(),
             SetLines::Set { .. }
         ));
-        let states = line_states(&conn, a).unwrap();
-        assert_eq!(states.len(), 2);
-        assert_eq!(states[0].copies.len(), 4);
-        for s in &states {
-            assert_eq!(s.reserved as usize, s.copies.len());
-            assert_eq!(
-                s.copies.iter().map(|c| c.copy_id).collect::<Vec<_>>(),
-                states[0]
-                    .copies
-                    .iter()
-                    .map(|c| c.copy_id)
-                    .collect::<Vec<_>>()
-            );
-        }
+        let lines = line_copy_ids(&conn, a);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].len(), 2);
+        assert_eq!(lines[1].len(), 2);
+        assert_eq!(lines.concat(), held_ids(&conn, a));
+    }
+
+    #[test_id(twl7oav)]
+    #[test]
+    fn released_main_and_sideboard_lines_report_no_copies() {
+        let (_d, _s, _u, conn, a, _b) = stocked(2);
+        set_lines(&conn, a, &split_lines(1, 1)).unwrap();
+        release(&conn, a).unwrap();
+        assert_eq!(line_copy_ids(&conn, a), [Vec::<i64>::new(), Vec::new()]);
+    }
+
+    #[test_id(tzlz25l)]
+    #[test]
+    fn surplus_and_shortfall_copies_fall_on_the_last_line() {
+        let (_d, _s, _u, conn, a, _b) = stocked(4);
+        set_lines(&conn, a, &split_lines(2, 1)).unwrap();
+        conn.execute("UPDATE collection SET deck_id = ?1", [a])
+            .unwrap();
+        assert_eq!(line_copy_ids(&conn, a), [vec![1, 2], vec![3, 4]]);
+        conn.execute("UPDATE collection SET deck_id = NULL WHERE id > 2", [])
+            .unwrap();
+        assert_eq!(line_copy_ids(&conn, a), [vec![1, 2], vec![]]);
     }
 
     #[test_id(t0fltlf)]

@@ -52,12 +52,12 @@ jobs:
           git -C "$checkout" merge --ff-only "$DEPLOY_SHA"
       # Ships the image CI built for this tree (pulled, not compiled here;
       # deploy/published-image-lib.sh). `pull` makes a missing image fail the
-      # deploy rather than fall back to a cargo build on the prod host.
+      # deploy rather than fall back to a cargo build on the prod host. No
+      # registry token: the package is public, and a login made with this job's
+      # token outlives the job on this box and breaks later pulls (sp-wuz4ng).
       - name: Deploy prod
         env:
           DUMPSTAR_DEPLOY_IMAGE: pull
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           checkout="$(eval echo "$PROD_CHECKOUT")"

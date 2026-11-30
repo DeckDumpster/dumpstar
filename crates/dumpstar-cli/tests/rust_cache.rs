@@ -741,14 +741,27 @@ fn ci_sh_reports_the_cache_and_stops_when_a_compile_fails() {
 }
 
 /// A sccache whose server runs `server` in the foreground, as the real one does
-/// under `SCCACHE_NO_DAEMON`, and whose stats show one hit.
+/// under `SCCACHE_NO_DAEMON`, and whose stats show one hit. Every other call is
+/// logged to `sccache.log`. Beside it, a `rustc` that logs its arguments to
+/// `rustc.log` and puts the cargo-built guard at its `-o` path.
 fn sccache_with_server(sandbox: &Sandbox, server: &str) {
     sandbox.stub("bin/curl", "#!/bin/sh\n");
     sandbox.stub(
         "sccache-dir/bin/sccache",
         &format!(
             "#!/bin/sh\nif [ \"$SCCACHE_START_SERVER\" = 1 ]; then {server}; fi\n\
-             [ \"$1\" = --show-stats ] && printf 'Cache hits 1\\nCache misses 0\\n'\nexit 0\n"
+             echo \"$*\" >>'{}'\n\
+             [ \"$1\" = --show-stats ] && printf 'Cache hits 1\\nCache misses 0\\n'\nexit 0\n",
+            sandbox.path("sccache.log").display()
+        ),
+    );
+    sandbox.stub(
+        "bin/rustc",
+        &format!(
+            "#!/bin/sh\necho \"$*\" >>'{}'\n\
+             while [ $# -gt 0 ]; do [ \"$1\" = -o ] && exec cp '{}' \"$2\"; shift; done\nexit 2\n",
+            sandbox.path("rustc.log").display(),
+            env!("CARGO_BIN_EXE_sccache")
         ),
     );
 }
@@ -830,6 +843,116 @@ fn required_cache_fails_when_the_server_dies_before_the_report() {
     assert!(out.contains(&lost), "{out}");
 }
 
+#[test_id(t3iz43w)]
+#[test]
+fn required_cache_refuses_the_next_compile_after_the_server_dies() {
+    let sandbox = Sandbox::new();
+    sccache_with_server(&sandbox, "echo 'server said: bye' >&2; exec sleep 30");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    // The port is this test's listener, so enable can return before the stub has run.
+    let (status, out) = run_with_server(
+        &sandbox,
+        "required",
+        listener.local_addr().unwrap().port(),
+        "dumpstar_rust_cache_enable && echo \"PID=$DUMPSTAR_SCCACHE_SERVER_PID\" && \
+         until [ -s \"$DUMPSTAR_SCCACHE_SERVER_LOG\" ] || \
+         ! kill -0 \"$DUMPSTAR_SCCACHE_SERVER_PID\" 2>/dev/null; do :; done && \
+         kill \"$DUMPSTAR_SCCACHE_SERVER_PID\" && { wait; \"$RUSTC_WRAPPER\" rustc -vV 2>&1; }",
+    );
+    assert_eq!(status, Some(1), "{out}");
+    let pid = out
+        .lines()
+        .find_map(|line| line.strip_prefix("PID="))
+        .unwrap_or_else(|| panic!("no PID: {out}"));
+    let lost =
+        format!("sccache server (pid {pid}) exited since enable — refusing to compile uncached");
+    assert!(out.contains(&lost), "{out}");
+    assert!(out.contains("server said: bye"), "{out}");
+    let calls = sandbox.log("sccache.log");
+    assert!(!calls.contains("rustc -vV"), "sccache ran: {calls}");
+}
+
+#[test_id(t58xmxk)]
+#[test]
+fn required_cache_wrapper_is_named_sccache_and_passes_through_to_the_pinned_binary() {
+    let sandbox = Sandbox::new();
+    sccache_with_server(&sandbox, LIVE_SERVER);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (status, out) = run_with_server(
+        &sandbox,
+        "required",
+        listener.local_addr().unwrap().port(),
+        "dumpstar_rust_cache_enable || exit 9; echo \"NAME=$(basename \"$RUSTC_WRAPPER\")\"; \
+         \"$RUSTC_WRAPPER\" rustc -vV 2>&1; rc=$?; kill \"$DUMPSTAR_SCCACHE_SERVER_PID\"; exit $rc",
+    );
+    assert_eq!(status, Some(0), "{out}");
+    assert!(out.lines().any(|line| line == "NAME=sccache"), "{out}");
+    // Only the pinned stub writes this log.
+    let calls = sandbox.log("sccache.log");
+    assert!(calls.lines().any(|line| line == "rustc -vV"), "{calls}");
+    let built = sandbox.log("rustc.log");
+    assert!(built.contains("--edition 2024"), "rustc: {built:?}\n{out}");
+    assert!(
+        built.contains("crates/dumpstar-cli/src/bin_sccache_guard.rs"),
+        "rustc: {built:?}\n{out}"
+    );
+}
+
+#[test_id(tgfvb1n)]
+#[test]
+fn required_cache_fails_when_the_guard_does_not_build() {
+    let sandbox = Sandbox::new();
+    sccache_with_server(&sandbox, LIVE_SERVER);
+    sandbox.stub(
+        "bin/rustc",
+        "#!/bin/sh\necho 'error: stub rustc refused' >&2\nexit 1\n",
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (status, out) = run_with_server(
+        &sandbox,
+        "required",
+        listener.local_addr().unwrap().port(),
+        "dumpstar_rust_cache_enable; rc=$?; echo \"WRAPPER=${RUSTC_WRAPPER-unset}\"; \
+         wait \"$DUMPSTAR_SCCACHE_SERVER_PID\"; echo \"SERVER_EXIT=$?\"; exit $rc",
+    );
+    assert_eq!(status, Some(1), "{out}");
+    assert!(
+        out.contains("the sccache guard did not build: error: stub rustc refused"),
+        "{out}"
+    );
+    assert!(out.lines().any(|line| line == "WRAPPER=unset"), "{out}");
+    // 143: ended by enable's TERM, not by outliving its sleep.
+    assert!(out.lines().any(|line| line == "SERVER_EXIT=143"), "{out}");
+}
+
+#[test_id(t3liuob)]
+#[test]
+fn the_guard_refuses_an_unset_variable_by_name_and_runs_nothing() {
+    let sandbox = Sandbox::new();
+    sccache_with_server(&sandbox, LIVE_SERVER);
+    let pinned = sandbox.path("sccache-dir/bin/sccache");
+    let log = sandbox.path("server.log");
+    let own = std::process::id().to_string();
+    // This process stands in for a live server: only the missing name refuses.
+    let all = [
+        ("DUMPSTAR_SCCACHE_SERVER_PID", own.as_str()),
+        ("DUMPSTAR_SCCACHE_REAL", pinned.to_str().unwrap()),
+        ("DUMPSTAR_SCCACHE_SERVER_LOG", log.to_str().unwrap()),
+    ];
+    for (missing, _) in all {
+        let out = sandbox
+            .command(env!("CARGO_BIN_EXE_sccache"))
+            .args(["rustc", "-vV"])
+            .envs(all.into_iter().filter(|(name, _)| *name != missing))
+            .output()
+            .expect("the guard runs");
+        assert_eq!(out.status.code(), Some(1), "{missing}: {out:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains(&format!("{missing} is not set")), "{said}");
+        assert_eq!(sandbox.log("sccache.log"), "", "{missing}");
+    }
+}
+
 #[test_id(tpvfd0v)]
 #[test]
 fn a_lost_server_under_on_is_said_once_and_the_run_goes_on_cold() {
@@ -844,7 +967,7 @@ fn a_lost_server_under_on_is_said_once_and_the_run_goes_on_cold() {
         &sandbox,
         "on",
         listener.local_addr().unwrap().port(),
-        "dumpstar_rust_cache_enable && \
+        "dumpstar_rust_cache_enable && echo \"ENABLED=$RUSTC_WRAPPER\" && \
          until [ -s \"$DUMPSTAR_SCCACHE_SERVER_LOG\" ] || \
          ! kill -0 \"$DUMPSTAR_SCCACHE_SERVER_PID\" 2>/dev/null; do :; done && \
          kill \"$DUMPSTAR_SCCACHE_SERVER_PID\" && wait; \
@@ -852,6 +975,9 @@ fn a_lost_server_under_on_is_said_once_and_the_run_goes_on_cold() {
          dumpstar_rust_cache_report doctest",
     );
     assert_eq!(status, Some(0), "{out}");
+    let pinned = sandbox.path("sccache-dir/bin/sccache");
+    let want = format!("ENABLED={}", pinned.display());
+    assert!(out.lines().any(|line| line == want), "{out}");
     assert_eq!(out.matches("exited since enable").count(), 1, "{out}");
     // The server's whole log, with the idle exit put past any test execution.
     assert!(out.contains("server said: idle=7200"), "{out}");

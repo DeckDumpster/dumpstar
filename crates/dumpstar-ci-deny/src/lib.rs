@@ -8,6 +8,8 @@
 extern crate spira_test_id;
 
 #[cfg(test)]
+mod bindings_listed;
+#[cfg(test)]
 mod stamped;
 
 const HEADER: &str = "# test-registry deny-list";

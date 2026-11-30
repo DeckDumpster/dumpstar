@@ -11,11 +11,11 @@
 use std::path::{Path, PathBuf};
 
 /// The vendored macro is an unmodified upstream copy and holds no test of dumpstar's.
-const VENDORED: &str = "spira-test-id";
+pub(crate) const VENDORED: &str = "spira-test-id";
 
 /// `src` with comments and the contents of string and char literals blanked, newlines kept,
 /// so that a `#[test]` quoted in a fixture or a doc comment is not read as an attribute.
-fn code_only(src: &str) -> Vec<u8> {
+pub(crate) fn code_only(src: &str) -> Vec<u8> {
     let s = src.as_bytes();
     let mut out = s.to_vec();
     let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || !c.is_ascii();
@@ -100,13 +100,13 @@ fn quoted_end(s: &[u8], open: usize, quote: u8) -> usize {
 
 /// One outer attribute of `code_only` source: where its `#` is, the index just past its `]`,
 /// and its text between the brackets (closing one included) with whitespace removed.
-struct Attribute {
-    start: usize,
-    end: usize,
-    text: String,
+pub(crate) struct Attribute {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) text: String,
 }
 
-fn attributes(code: &[u8]) -> Vec<Attribute> {
+pub(crate) fn attributes(code: &[u8]) -> Vec<Attribute> {
     let mut found = Vec::new();
     let mut i = 0;
     while i < code.len() {
@@ -147,14 +147,14 @@ fn attributes(code: &[u8]) -> Vec<Attribute> {
     found
 }
 
-fn skip_ws(code: &[u8], mut i: usize) -> usize {
+pub(crate) fn skip_ws(code: &[u8], mut i: usize) -> usize {
     while code.get(i).is_some_and(u8::is_ascii_whitespace) {
         i += 1;
     }
     i
 }
 
-fn line_of(code: &[u8], at: usize) -> usize {
+pub(crate) fn line_of(code: &[u8], at: usize) -> usize {
     1 + code[..at].iter().filter(|&&c| c == b'\n').count()
 }
 
@@ -201,7 +201,7 @@ fn export_derive_lines(src: &str) -> Vec<usize> {
         .collect()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(crate) fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("readable source directory") {
         let path = entry.expect("readable directory entry").path();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");

@@ -31,13 +31,44 @@ dumpstar_published_ref() {
 	printf '%s:tree-%s\n' "$DUMPSTAR_IMAGE_REPO" "$tree"
 }
 
-# dumpstar_registry_login  - when GHCR_TOKEN is set; the package is public, so
-# a deploy without one still pulls.
-dumpstar_registry_login() {
-	[ -n "${GHCR_TOKEN:-}" ] || return 0
-	printf '%s' "$GHCR_TOKEN" |
-		podman login ghcr.io -u "${GHCR_USER:-dumpstar}" --password-stdin >/dev/null
+# dumpstar_with_private_auth <command...>
+# Runs it with REGISTRY_AUTH_FILE naming a new file that holds no login, in a
+# temp dir removed on success, failure and signal. Nothing the command logs in to
+# reaches ${XDG_RUNTIME_DIR}/containers/auth.json, which every job of this user
+# shares, and no login left there reaches the command (sp-wuz4ng).
+dumpstar_with_private_auth() {
+	# The subshell scopes the variable and owns the dir.
+	(
+		dir="$(mktemp -d)" || exit 1
+		trap 'rm -rf "$dir"' EXIT
+		trap 'exit 143' TERM
+		trap 'exit 130' INT
+		echo '{}' >"$dir/auth.json" || exit 1
+		export REGISTRY_AUTH_FILE="$dir/auth.json"
+		"$@"
+	)
 }
+
+# Only inside dumpstar_with_private_auth: GHCR_TOKEN expires with its job.
+dumpstar_login_and_push() {
+	printf '%s' "$GHCR_TOKEN" |
+		podman login ghcr.io -u "${GHCR_USER:-dumpstar}" --password-stdin >/dev/null || return 1
+	podman push "$1"
+}
+
+# dumpstar_registry_push <ref>
+# With GHCR_TOKEN, logs in privately for this push. Without, pushes with whatever
+# login the operator already has (deploy/env.sh), which it only reads.
+dumpstar_registry_push() {
+	if [ -z "${GHCR_TOKEN:-}" ]; then
+		podman push "$1"
+		return
+	fi
+	dumpstar_with_private_auth dumpstar_login_and_push "$1"
+}
+
+# Present on this host already, or pulled.
+dumpstar_image_obtain() { podman image exists "$1" || podman pull -q "$1"; }
 
 # dumpstar_image_publish <local image> <repo_dir>
 dumpstar_image_publish() {
@@ -46,9 +77,8 @@ dumpstar_image_publish() {
 		echo "ERROR: cannot name the tree of $2; the image is not published." >&2
 		return 1
 	}
-	dumpstar_registry_login || return 1
 	podman tag "$image" "$ref" || return 1
-	podman push "$ref" || return 1
+	dumpstar_registry_push "$ref" || return 1
 	echo "==> published $ref ($(podman image inspect --format '{{.Id}}' "$ref" | cut -c1-12))"
 }
 
@@ -68,8 +98,11 @@ dumpstar_image_fetch() {
 		[ "$mode" = pull ] && return 1
 		return 0
 	fi
-	dumpstar_registry_login >&2 || true
-	if podman image exists "$ref" >&2 || podman pull -q "$ref" >&2; then
+	# Anonymous: the package is public. A deploy that logged in left its job
+	# token, dead once the job ended, in the shared auth file on the production
+	# box, and the registry answered 403 to later public pulls there, another
+	# repo's deploy among them (sp-wuz4ng).
+	if dumpstar_with_private_auth dumpstar_image_obtain "$ref" >&2; then
 		echo "==> shipping CI's image ${ref} ($(podman image inspect --format '{{.Id}}' "$ref" | cut -c1-12))" >&2
 		printf '%s\n' "$ref"
 		return 0

@@ -132,8 +132,7 @@ build_local() {
 	IMAGE_REF="$(dumpstar_local_image_ref "$sha")"
 	echo "env: building $IMAGE_REF locally" >&2
 	dumpstar_local_image_build "$dir" "$sha" || die "the local image build failed"
-	dumpstar_registry_login || die "registry login failed"
-	podman push "$IMAGE_REF" >&2 || die "publishing $IMAGE_REF failed"
+	dumpstar_registry_push "$IMAGE_REF" >&2 || die "publishing $IMAGE_REF failed"
 }
 
 # build_arg <flag> <value>: the one spelling of a build, from --image, --ref or --tree.

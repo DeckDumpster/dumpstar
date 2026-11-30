@@ -1,9 +1,10 @@
 //! `deploy/published-image-lib.sh` never leaves a ghcr login in the shared
 //! per-user `auth.json`, and its pull ignores one another job left there
 //! (sp-wuz4ng). The code under test is a shell script, so this spawns bash: a
-//! justified exception to law-a-unit-test-calls-no-binary. `podman` is a stub
-//! that logs its argv and `$REGISTRY_AUTH_FILE`, so no registry or container
-//! store is touched.
+//! justified exception to law-a-unit-test-calls-no-binary. The library names
+//! the image with `git rev-parse` on a real tree, so each test makes a
+//! throwaway repository with real `git`. `podman` is a stub that logs its argv
+//! and `$REGISTRY_AUTH_FILE`, so no registry or container store is touched.
 
 #[macro_use]
 extern crate spira_test_id;
@@ -17,7 +18,8 @@ use tempfile::TempDir;
 const STALE: &str = r#"{"auths":{"ghcr.io":{"auth":"c3RhbGU="}}}"#;
 
 /// Like the registry, a pull that presents any ghcr login is refused: the stale
-/// one has expired, and the package needs none. `$STUB_FAIL` fails one verb.
+/// one has expired, and the package needs none. `$STUB_FAIL` fails one verb;
+/// during `push`, `$STUB_SIGNAL` is sent to the shell that called it.
 const PODMAN: &str = r#"#!/bin/sh
 echo "$*|${REGISTRY_AUTH_FILE:-}" >>"$STUB_LOG"
 [ "$1" = "${STUB_FAIL:-}" ] && exit 1
@@ -30,6 +32,7 @@ pull)
 		exit 125
 	fi ;;
 image) [ "$2" = exists ] && exit 1; echo abcdef0123456789 ;;
+push) if [ -n "${STUB_SIGNAL:-}" ]; then kill -s "$STUB_SIGNAL" "$PPID"; fi ;;
 esac
 exit 0
 "#;
@@ -84,8 +87,9 @@ impl Host {
         format!("ghcr.io/deckdumpster/dumpstar-image:tree-{}", tree.trim())
     }
 
-    /// Sources the library and calls `function`, with a job token set.
-    fn call(&self, function: &[&str], fail: &str) -> Output {
+    /// Sources the library and calls `function`, with a job token set unless
+    /// `env` overrides it.
+    fn call(&self, function: &[&str], env: &[(&str, &str)]) -> Output {
         let lib =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../deploy/published-image-lib.sh");
         let path = format!(
@@ -105,17 +109,20 @@ impl Host {
             .env("DUMPSTAR_DEPLOY_IMAGE", "pull")
             .env("GHCR_TOKEN", "job-token")
             .env("STUB_LOG", self.path("stub.log"))
-            .env("STUB_FAIL", fail)
+            .envs(env.iter().copied())
             .output()
             .expect("bash runs")
     }
 
     fn fetch(&self, fail: &str) -> Output {
         let repo = self.path("repo");
-        self.call(&["dumpstar_image_fetch", repo.to_str().unwrap()], fail)
+        self.call(
+            &["dumpstar_image_fetch", repo.to_str().unwrap()],
+            &[("STUB_FAIL", fail)],
+        )
     }
 
-    fn publish(&self, fail: &str) -> Output {
+    fn publish(&self, env: &[(&str, &str)]) -> Output {
         let repo = self.path("repo");
         self.call(
             &[
@@ -123,7 +130,7 @@ impl Host {
                 "local:img",
                 repo.to_str().unwrap(),
             ],
-            fail,
+            env,
         )
     }
 
@@ -177,7 +184,7 @@ fn fetch_leaves_the_shared_auth_file_and_tmpdir_as_it_found_them() {
 fn publish_leaves_the_shared_auth_file_and_tmpdir_as_it_found_them() {
     for fail in ["", "login", "push"] {
         let host = Host::new();
-        let out = host.publish(fail);
+        let out = host.publish(&[("STUB_FAIL", fail)]);
         assert_eq!(out.status.success(), fail.is_empty(), "{fail}: {out:?}");
         host.assert_left_nothing_behind();
     }
@@ -187,10 +194,39 @@ fn publish_leaves_the_shared_auth_file_and_tmpdir_as_it_found_them() {
 #[test]
 fn publish_logs_in_and_pushes_with_one_private_auth_file() {
     let host = Host::new();
-    let out = host.publish("");
+    let out = host.publish(&[]);
     assert!(out.status.success(), "{out:?}");
     let login = host.auth_file_of("login ");
     assert!(!login.is_empty(), "login used the default auth file");
     assert_ne!(PathBuf::from(&login), host.shared_auth());
     assert_eq!(host.auth_file_of("push "), login);
+}
+
+#[test_id(trkzkvn)]
+#[test]
+fn an_interrupted_publish_removes_its_private_auth_file() {
+    for signal in ["TERM", "INT"] {
+        let host = Host::new();
+        let out = host.publish(&[("STUB_SIGNAL", signal)]);
+        assert!(!out.status.success(), "{signal}: {out:?}");
+        assert!(!host.auth_file_of("login ").is_empty());
+        host.assert_left_nothing_behind();
+    }
+}
+
+/// `deploy/env.sh` publishes from an operator's machine on their own login.
+#[test_id(t0zni1m)]
+#[test]
+fn publish_without_a_token_pushes_on_the_operators_own_login() {
+    let host = Host::new();
+    let out = host.publish(&[("GHCR_TOKEN", "")]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        host.auth_file_of("push "),
+        "",
+        "push left the default login"
+    );
+    let log = std::fs::read_to_string(host.path("stub.log")).unwrap();
+    assert!(!log.contains("login "), "{log}");
+    host.assert_left_nothing_behind();
 }

@@ -21,7 +21,6 @@ const COLS: &str = "g.id, g.name, g.description, g.format, g.created_at, g.updat
 
 /// A deck group with its totals.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct DeckGroup {
     #[ts(type = "number")]
     pub id: i64,
@@ -40,7 +39,6 @@ pub struct DeckGroup {
 
 /// Fields for creating a group.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewDeckGroup {
     pub name: String,
     pub description: Option<String>,
@@ -50,7 +48,6 @@ pub struct NewDeckGroup {
 /// Editable group fields. A `None` field is left unchanged; an empty
 /// description or format clears it.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct DeckGroupEdit {
     pub name: Option<String>,
     pub description: Option<String>,

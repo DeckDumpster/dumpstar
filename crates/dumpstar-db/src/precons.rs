@@ -360,7 +360,6 @@ pub fn reconcile_files(conn: &Connection, files: &[(&str, &str)]) -> Result<Repo
 
 /// A preconstructed deck the catalog offers.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct Precon {
     pub precon_id: String,
     #[ts(type = "number")]

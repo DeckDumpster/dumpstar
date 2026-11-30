@@ -78,7 +78,6 @@ fn parse(format: ImportFormat, content: &str) -> Result<Vec<ParsedRow>> {
 
 /// A row that resolved cleanly to a catalog printing — ready to commit.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct ResolvedRow {
     #[ts(type = "number")]
     pub source_line: u32,
@@ -104,7 +103,6 @@ pub struct ResolvedRow {
 
 /// A row that could not be resolved, with a human-readable reason.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct UnmatchedRow {
     #[ts(type = "number")]
     pub source_line: u32,
@@ -116,7 +114,6 @@ pub struct UnmatchedRow {
 
 /// The outcome of resolving an import file — a preview shown before commit.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct ResolutionReport {
     pub matched: Vec<ResolvedRow>,
     pub unmatched: Vec<UnmatchedRow>,
@@ -124,7 +121,6 @@ pub struct ResolutionReport {
 
 /// The outcome of committing an import.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CommitResult {
     #[ts(type = "number")]
     pub batch_id: i64,
@@ -576,7 +572,6 @@ fn commit_matched(
 
 /// A row skipped during a combined import (e.g. another game's Collectr row).
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SkippedRow {
     #[ts(type = "number")]
     pub source_line: u32,
@@ -599,7 +594,6 @@ impl From<collectr::SkippedRow> for SkippedRow {
 /// The preview of a combined import: the single and sealed resolutions kept
 /// strictly apart (the garden wall), plus rows dropped as out of scope.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CombinedReport {
     pub singles: ResolutionReport,
     pub sealed: SealedResolutionReport,
@@ -608,7 +602,6 @@ pub struct CombinedReport {
 
 /// The outcome of committing a combined import.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CombinedCommitResult {
     pub singles: CommitResult,
     pub sealed: SealedCommitResult,

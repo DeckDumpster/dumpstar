@@ -21,8 +21,7 @@ pub fn routes() -> Router<AppState> {
 
 /// A binder plus the cards assigned to it.
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
-struct BinderDetail {
+pub(crate) struct BinderDetail {
     binder: Binder,
     cards: Vec<CollectionRow>,
 }

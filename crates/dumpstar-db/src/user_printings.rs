@@ -25,7 +25,6 @@ use crate::error::{DbError, Result};
 
 /// One user-created ad-hoc printing.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct UserPrinting {
     pub printing_id: String,
     pub card_id: String,
@@ -36,7 +35,6 @@ pub struct UserPrinting {
 
 /// Input fields for creating a user_printing.
 #[derive(Debug, Clone, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewUserPrinting {
     pub card_id: String,
     /// Free-text description of the off-catalog variant. Optional.

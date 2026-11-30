@@ -16,7 +16,6 @@ const COLUMNS: &str = "id, printing_id, condition, language, purchase_price, \
 
 /// A row from the `collection` table.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CollectionEntry {
     #[ts(type = "number")]
     pub id: i64,
@@ -47,7 +46,6 @@ pub struct CollectionEntry {
 /// Fields supplied when adding a copy to the collection. Optional fields
 /// fall back to schema defaults.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewCopy {
     pub printing_id: String,
     pub condition: Option<String>,
@@ -69,7 +67,6 @@ pub struct NewCopy {
 
 /// Editable per-copy fields. A `None` field is left unchanged.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CopyEdit {
     pub condition: Option<String>,
     pub language: Option<String>,
@@ -191,7 +188,6 @@ pub fn list(conn: &Connection, limit: i64, offset: i64) -> Result<Vec<Collection
 /// A collection entry joined to its printing and card — the display-ready
 /// shape the `/collection` UI renders.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CollectionRow {
     #[ts(type = "number")]
     pub id: i64,

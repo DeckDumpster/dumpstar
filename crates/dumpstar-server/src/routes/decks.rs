@@ -149,8 +149,7 @@ async fn counts(
 
 /// A deck plus the cards assigned to it.
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
-struct DeckDetail {
+pub(crate) struct DeckDetail {
     deck: Deck,
     cards: Vec<CollectionRow>,
 }

@@ -53,6 +53,8 @@ mod error;
 mod paths;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod ts_bindings;
 
 pub use connection::{
     BUSY_TIMEOUT, WalCheckpoint, WalReclaim, attach_shared_readonly, checkpoint_truncate,

@@ -31,7 +31,6 @@ const CONDITIONS_SEED: &str = include_str!("../../../data/conditions.json");
 
 /// One row of the `conditions` table. Mirrors the schema 1:1.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct Condition {
     pub name: String,
     pub multiplier: f64,

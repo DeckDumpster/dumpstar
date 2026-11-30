@@ -54,7 +54,6 @@ pub struct Rarity {
 /// `rarity_marks`: the one-letter character, its colour and the publisher's
 /// sort position.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct RarityMark {
     /// Official rarity name, e.g. `Legendary`; the accessible label.
     pub name: String,

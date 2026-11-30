@@ -8,7 +8,6 @@ use crate::search_meta::RarityLookup;
 /// A set with its card count and how many of its cards the user owns —
 /// the shape the `/browse` set picker renders.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SetSummary {
     pub set_code: String,
     pub name: String,
@@ -95,7 +94,6 @@ pub fn list_sets(conn: &Connection) -> Result<Vec<SetSummary>> {
 /// split without re-deriving a rarity typology in TypeScript — the catalog
 /// already owns one.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct RarityCount {
     pub rarity: String,
     /// Curated ordinal from `rarities.rank`; [`UNRANKED_RARITY`] for a
@@ -115,7 +113,6 @@ pub struct RarityCount {
 /// catalogued card in the set, in collector-number order; `copies` is
 /// the total physical count across every variant.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CardCopyCount {
     pub number: String,
     #[ts(type = "number")]
@@ -133,7 +130,6 @@ pub struct CardCopyCount {
 /// (the master set), the rarity split, and value — the full set's market
 /// value and the value owned.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SetAnalytics {
     pub set_code: String,
     pub name: String,

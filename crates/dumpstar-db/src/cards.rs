@@ -11,7 +11,6 @@ use crate::error::Result;
 /// the frontend to parse. `set_code`, `number`, `rarity`, `artist` and
 /// `image_url` are the *lead printing's* — the one the page was asked for.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct Card {
     pub card_id: String,
     pub set_code: String,
@@ -43,7 +42,6 @@ pub struct Card {
 /// One printing of a card, with how many copies the user owns and its latest
 /// market price.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct PrintingInfo {
     pub printing_id: String,
     pub set_code: String,
@@ -72,7 +70,6 @@ pub struct PrintingInfo {
 
 /// The full card-detail payload.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CardDetail {
     pub card: Card,
     pub printings: Vec<PrintingInfo>,
@@ -200,7 +197,6 @@ pub fn get_card_detail_variant(
 
 /// One snapshot in a printing's market-price history.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct PricePoint {
     /// `YYYY-MM-DD` — the day the price was observed.
     pub date: String,
@@ -210,7 +206,6 @@ pub struct PricePoint {
 /// Full price history for one printing × price_type. The frontend renders
 /// one chart line per series.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct PriceSeries {
     pub printing_id: String,
     pub variant: String,

@@ -17,7 +17,6 @@ const COLS: &str = "d.id, d.name, d.description, d.format, d.owner, d.state, \
 
 /// A deck, with the count of cards assigned to it.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct Deck {
     #[ts(type = "number")]
     pub id: i64,
@@ -42,7 +41,6 @@ pub struct Deck {
 
 /// Fields for creating a deck.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewDeck {
     pub name: String,
     pub description: Option<String>,
@@ -57,7 +55,6 @@ pub struct NewDeck {
 
 /// Editable deck fields. A `None` field is left unchanged.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct DeckEdit {
     pub name: Option<String>,
     pub description: Option<String>,

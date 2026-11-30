@@ -217,7 +217,6 @@ async fn collection_search(
 
 /// One keyword, for autocomplete + the help page.
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct KeywordInfo {
     pub canonical: String,
     pub aliases: Vec<String>,
@@ -228,7 +227,6 @@ pub struct KeywordInfo {
 
 /// One `is:` flag value, for autocomplete.
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct FlagInfo {
     pub flag: String,
     pub help: Option<String>,
@@ -236,7 +234,6 @@ pub struct FlagInfo {
 
 /// The data-driven search vocabulary served to the frontend.
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SearchVocabulary {
     pub keywords: Vec<KeywordInfo>,
     pub flags: Vec<FlagInfo>,

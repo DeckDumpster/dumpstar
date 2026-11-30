@@ -24,7 +24,6 @@ use crate::sealed::{self, NewSealed};
 
 /// A sealed row that resolved cleanly to a catalog product — ready to commit.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct ResolvedSealedRow {
     #[ts(type = "number")]
     pub source_line: u32,
@@ -49,7 +48,6 @@ pub struct ResolvedSealedRow {
 
 /// A sealed row that could not be resolved, with a human-readable reason.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct UnmatchedSealedRow {
     #[ts(type = "number")]
     pub source_line: u32,
@@ -61,7 +59,6 @@ pub struct UnmatchedSealedRow {
 /// The outcome of resolving the sealed rows of an import file — the sealed
 /// half of the preview shown before commit.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SealedResolutionReport {
     pub matched: Vec<ResolvedSealedRow>,
     pub unmatched: Vec<UnmatchedSealedRow>,
@@ -69,7 +66,6 @@ pub struct SealedResolutionReport {
 
 /// The outcome of committing the sealed half of an import.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SealedCommitResult {
     #[ts(type = "number")]
     pub added: u32,

@@ -15,7 +15,6 @@ const ORDER_COLS: &str = "o.id, o.order_number, o.source, o.seller_name, \
 
 /// A purchase order with the count of cards it brought in.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct Order {
     #[ts(type = "number")]
     pub id: i64,
@@ -37,7 +36,6 @@ pub struct Order {
 
 /// Order metadata supplied when committing an order.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewOrder {
     pub order_number: Option<String>,
     pub source: String,
@@ -54,7 +52,6 @@ pub struct NewOrder {
 
 /// One line of an order — a printing, a quantity, and the per-card price.
 #[derive(Debug, Clone, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct OrderLine {
     pub printing_id: String,
     #[ts(type = "number")]
@@ -64,7 +61,6 @@ pub struct OrderLine {
 
 /// An order plus the copies it brought in.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct OrderDetail {
     pub order: Order,
     pub cards: Vec<CollectionRow>,

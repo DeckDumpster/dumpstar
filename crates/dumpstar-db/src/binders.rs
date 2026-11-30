@@ -11,7 +11,6 @@ const COLS: &str = "b.id, b.name, b.description, b.color, b.binder_type, \
 
 /// A binder, with the count of cards assigned to it.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct Binder {
     #[ts(type = "number")]
     pub id: i64,
@@ -30,7 +29,6 @@ pub struct Binder {
 
 /// Fields for creating a binder.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewBinder {
     pub name: String,
     pub description: Option<String>,
@@ -43,7 +41,6 @@ pub struct NewBinder {
 
 /// Editable binder fields. A `None` field is left unchanged.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct BinderEdit {
     pub name: Option<String>,
     pub description: Option<String>,

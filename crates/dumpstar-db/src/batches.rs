@@ -12,7 +12,6 @@ const COLS: &str = "b.id, b.batch_type, b.name, b.notes, b.order_id, \
 
 /// An ingest batch, with the count of cards it brought in.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct Batch {
     #[ts(type = "number")]
     pub id: i64,
@@ -30,7 +29,6 @@ pub struct Batch {
 
 /// Fields for creating a batch.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewBatch {
     pub batch_type: String,
     pub name: Option<String>,
@@ -43,7 +41,6 @@ pub struct NewBatch {
 
 /// A batch plus the cards it brought in.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct BatchDetail {
     pub batch: Batch,
     pub cards: Vec<CollectionRow>,

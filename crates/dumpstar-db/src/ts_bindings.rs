@@ -1,6 +1,7 @@
 //! Writes the TypeScript bindings under `TS_RS_EXPORT_DIR` (`.cargo/config.toml`). A new
 //! binding type is listed here, not marked `#[ts(export)]`: the test that attribute
-//! generates has no id, so `dumpstar-ci-deny` refuses it.
+//! generates has no id, so `dumpstar-ci-deny` refuses it. It also refuses
+//! a `derive(TS)` type in this crate that is left off the list.
 
 use ts_rs::TS;
 

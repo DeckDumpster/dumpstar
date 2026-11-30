@@ -26,13 +26,16 @@
 #                             a server that does not start or is gone by a report
 #                             compiles cold, slower, and the line printed says so
 # DUMPSTAR_RUST_CACHE=required  the same print the same line and return 1
-#                             (the testenv rust tier, which cannot finish cold).
+#                             (the testenv rust tier, which cannot finish cold),
+#                             and RUSTC_WRAPPER is a guard enable builds from
+#                             crates/dumpstar-cli/src/bin_sccache_guard.rs: the
+#                             first compile started after enable's server exits
+#                             fails, never compiling uncached.
 #                             SCCACHE_IGNORE_SERVER_IO_ERROR, set under `on`, is
 #                             left unset, so a server I/O error fails the compile.
 #                             Not every loss does: sccache compiles locally if the
-#                             connection just closes mid-compile, and a later
-#                             compile starts a new server. The report's check on
-#                             enable's server is what turns those red.
+#                             connection just closes mid-compile. The report's
+#                             check on enable's server is what turns that red.
 # DUMPSTAR_RUST_CACHE=off     compile cold, deliberately
 #
 # A clean cache is never a failure. Silence would read as "cache working".
@@ -45,6 +48,8 @@ DUMPSTAR_RUST_CACHE_STATE=off
 # identity, and `kill -0` on it the liveness check (sccache's client falls back
 # to compiling uncached, and --show-stats succeeds with no server at all).
 DUMPSTAR_SCCACHE_SERVER_PID=
+# Resolved at source time: the caller may change directory before enable.
+_DUMPSTAR_SCCACHE_GUARD_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/crates/dumpstar-cli/src/bin_sccache_guard.rs"
 # One log, truncated by each enable.
 DUMPSTAR_SCCACHE_SERVER_LOG="${TMPDIR:-/tmp}/dumpstar-sccache-server.log"
 
@@ -109,12 +114,33 @@ dumpstar_rust_cache_enable() {
 		_dumpstar_rust_cache_unavailable
 		return
 	fi
-	export RUSTC_WRAPPER="$bin"
+	if [ "${DUMPSTAR_RUST_CACHE:-on}" != required ]; then
+		export RUSTC_WRAPPER="$bin"
+	elif ! _dumpstar_sccache_guard "$bin"; then
+		kill "$DUMPSTAR_SCCACHE_SERVER_PID" 2>/dev/null || true
+		unset RUSTC_WRAPPER
+		_dumpstar_rust_cache_unavailable
+		return
+	fi
 	# sccache cannot cache incremental artifacts; the test profile defaults to them.
 	export CARGO_INCREMENTAL=0
 	DUMPSTAR_RUST_CACHE_STATE=on
 	"$bin" --zero-stats >/dev/null 2>&1 || true
 	echo "==> rust cache: sccache -> ${endpoint}"
+}
+
+# Build the guard with plain rustc, which must come before the cargo build it
+# wraps, and hand it what it reads. Sets RUSTC_WRAPPER. Its file name stays
+# `sccache`: cc-rs sends C compiles through no other wrapper name.
+_dumpstar_sccache_guard() {
+	local bin="$1" dir="${TMPDIR:-/tmp}/dumpstar-sccache-guard" why
+	if ! why="$(mkdir -p "$dir" 2>&1 && rustc --edition 2024 -o "$dir/sccache" "$_DUMPSTAR_SCCACHE_GUARD_SRC" 2>&1)"; then
+		echo "==> rust cache: the sccache guard did not build: ${why}"
+		return 1
+	fi
+	export DUMPSTAR_SCCACHE_SERVER_PID DUMPSTAR_SCCACHE_SERVER_LOG
+	export DUMPSTAR_SCCACHE_REAL="$bin"
+	export RUSTC_WRAPPER="$dir/sccache"
 }
 
 # dumpstar_rust_cache_report [label]

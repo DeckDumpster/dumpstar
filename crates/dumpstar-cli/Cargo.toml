@@ -9,6 +9,12 @@ authors.workspace = true
 name = "dumpstar"
 path = "src/main.rs"
 
+# The RUSTC_WRAPPER of a required compile cache. deploy/rust-cache.sh builds the
+# same file with plain rustc; the cargo build is what its tests run.
+[[bin]]
+name = "sccache"
+path = "src/bin_sccache_guard.rs"
+
 # The test Cloudflare Access issuer replaces the old Python issuer. Off by
 # default: the shipped image carries `dumpstar` alone.
 [[bin]]

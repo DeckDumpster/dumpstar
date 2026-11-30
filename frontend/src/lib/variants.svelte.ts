@@ -2,7 +2,28 @@
 // heuristics that used to live in api.ts and a couple of route files —
 // the data model owns this, the frontend just renders.
 
-import type { Variant } from './types/Variant';
+// Hand-maintained until the catalog has a variant table.
+type Variant = {
+	code: string;
+	label: string;
+	short: string;
+	rank: number;
+	/**
+	 * Intra-rank sort key — lower sorts first inside the same rank.
+	 * Lets `first_ed_normal` (0) precede `shadowless_normal` (1) precede
+	 * `normal`/`unlimited_normal` (2) inside a single binder slot.
+	 * Defaults to 0 for variants where the order within their rank
+	 * doesn't matter. See dumpstar-5is.
+	 */
+	tiebreak: number;
+	color: string;
+	/**
+	 * Human-readable origin description (e.g. "Build & Battle Box",
+	 * "Two-Player Starter"). NULL for variants without a
+	 * single canonical source. See dumpstar-rlq.
+	 */
+	provenance: string | null;
+};
 
 class VariantsStore {
 	map = $state<Record<string, Variant>>({});

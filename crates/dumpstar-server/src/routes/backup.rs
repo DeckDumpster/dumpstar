@@ -29,7 +29,6 @@ const DEFAULT_STALE_HOURS: i64 = 12;
 
 /// Off-box backup freshness, derived from the `.backup-last-ok` marker.
 #[derive(Debug, Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct BackupStatus {
     /// Unix epoch (seconds) of the last confirmed-fresh backup check, or
     /// `null` when no marker exists yet (Layer 1 unarmed / never succeeded).

@@ -10,7 +10,6 @@ use crate::search_meta::RarityLookup;
 
 /// Header shown above a binder.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct BinderSetInfo {
     pub set_code: String,
     pub name: String,
@@ -23,7 +22,6 @@ pub struct BinderSetInfo {
 
 /// One printing within a slot.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SlotPrinting {
     pub printing_id: String,
     pub variant: String,
@@ -37,7 +35,6 @@ pub struct SlotPrinting {
 /// One binder slot — a single collector number and all its printings (the
 /// Normal and the Foil of it).
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct BinderSlot {
     pub card_id: String,
     pub number: String,
@@ -65,7 +62,6 @@ pub struct BinderSlot {
 pub const BINDER_MAX_LAYOUT: i64 = 24;
 
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct BinderPage {
     pub set: BinderSetInfo,
     #[ts(type = "number")]

@@ -98,7 +98,6 @@ const NUMBER_KEY: &str = "CASE WHEN p.number GLOB '*[^0-9]*' \
 
 /// A per-copy summary nested under a [`SearchRow`] in the expand/drill-down.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CopySummary {
     #[ts(type = "number")]
     pub id: i64,
@@ -124,7 +123,6 @@ pub struct CopySummary {
 /// `list_payload_carries_only_what_the_list_renders`, which fails if a field
 /// is added here without that decision being made.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SearchRow {
     pub printing_id: String,
     pub card_id: String,
@@ -165,7 +163,6 @@ pub struct SearchRow {
 
 /// One page of search results plus the size of the whole result set.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SearchPage {
     pub rows: Vec<SearchRow>,
     /// Rows the query matches in total, ignoring `limit`/`offset`. A row is a

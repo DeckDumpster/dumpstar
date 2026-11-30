@@ -9,7 +9,6 @@ use crate::error::{DbError, Result};
 /// A sealed product from the catalog — used when searching for something to
 /// add to the collection.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SealedProduct {
     #[ts(type = "number")]
     pub product_id: i64,
@@ -22,7 +21,6 @@ pub struct SealedProduct {
 
 /// A sealed-collection row joined to its catalog product.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SealedEntry {
     #[ts(type = "number")]
     pub id: i64,
@@ -53,7 +51,6 @@ pub struct SealedEntry {
 
 /// Fields for adding a sealed product to the collection.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewSealed {
     #[ts(type = "number")]
     pub product_id: i64,
@@ -70,7 +67,6 @@ pub struct NewSealed {
 /// Editable sealed-entry fields, including `status` for disposal. A `None`
 /// field is left unchanged.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct SealedEdit {
     #[ts(type = "number | null")]
     pub quantity: Option<i64>,

@@ -1,8 +1,8 @@
 //! A test with no `#[test_id]` has no id for a deny-list row to name, so it could never be
 //! disabled. This refuses one by file and line, over every `.rs` file under `crates/`.
 //!
-//! It reads source, so it cannot see a test a derive generates: ts-rs's `export_bindings_*`
-//! (one per `#[ts(export)]` type) have no `#[test]` to stamp, carry no id and cannot be denied.
+//! It reads source, so it cannot see a test a derive generates. ts-rs's `#[ts(export)]` makes
+//! one with no `#[test]` to stamp, so it is refused too: it could never be denied.
 //!
 //! `code_only` is not shared with `strip` in `dumpstar-lakehouse/tests/tenant_isolation.rs`:
 //! that one is private to an integration target and reads no char or byte-string literal,
@@ -98,33 +98,26 @@ fn quoted_end(s: &[u8], open: usize, quote: u8) -> usize {
     s.len()
 }
 
-/// The 1-based line of each `#[test]` or `#[tokio::test]` with no `#[test_id(` among the
-/// attributes before it. (One after it would reach the compiler too late to wrap the test.)
-fn unstamped_lines(src: &str) -> Vec<usize> {
-    let code = code_only(src);
-    let skip_ws = |mut i: usize| {
-        while code.get(i).is_some_and(u8::is_ascii_whitespace) {
-            i += 1;
-        }
-        i
-    };
+/// One outer attribute of `code_only` source: where its `#` is, the index just past its `]`,
+/// and its text between the brackets (closing one included) with whitespace removed.
+struct Attribute {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+fn attributes(code: &[u8]) -> Vec<Attribute> {
     let mut found = Vec::new();
-    let mut stamped = false;
-    // Where the attribute run being read would continue.
-    let mut run_end = 0;
     let mut i = 0;
     while i < code.len() {
         if code[i] != b'#' {
             i += 1;
             continue;
         }
-        let open = skip_ws(i + 1);
+        let open = skip_ws(code, i + 1);
         if code.get(open) != Some(&b'[') {
             i += 1;
             continue;
-        }
-        if skip_ws(run_end) != i {
-            stamped = false;
         }
         let mut depth = 0;
         let mut end = open;
@@ -139,12 +132,45 @@ fn unstamped_lines(src: &str) -> Vec<usize> {
                 break;
             }
         }
-        let attr: String = code[open + 1..end]
+        let text = code[open + 1..end]
             .iter()
             .filter(|c| !c.is_ascii_whitespace())
             .map(|&c| c as char)
             .collect();
-        let attr = attr.strip_prefix("spira_test_id::").unwrap_or(&attr);
+        found.push(Attribute {
+            start: i,
+            end,
+            text,
+        });
+        i = end;
+    }
+    found
+}
+
+fn skip_ws(code: &[u8], mut i: usize) -> usize {
+    while code.get(i).is_some_and(u8::is_ascii_whitespace) {
+        i += 1;
+    }
+    i
+}
+
+fn line_of(code: &[u8], at: usize) -> usize {
+    1 + code[..at].iter().filter(|&&c| c == b'\n').count()
+}
+
+/// The 1-based line of each `#[test]` or `#[tokio::test]` with no `#[test_id(` among the
+/// attributes before it. (One after it would reach the compiler too late to wrap the test.)
+fn unstamped_lines(src: &str) -> Vec<usize> {
+    let code = code_only(src);
+    let mut found = Vec::new();
+    let mut stamped = false;
+    // Where the attribute run being read would continue.
+    let mut run_end = 0;
+    for Attribute { start, end, text } in attributes(&code) {
+        if skip_ws(&code, run_end) != start {
+            stamped = false;
+        }
+        let attr = text.strip_prefix("spira_test_id::").unwrap_or(&text);
         if attr.starts_with("test_id(") {
             stamped = true;
         }
@@ -153,12 +179,26 @@ fn unstamped_lines(src: &str) -> Vec<usize> {
                 .is_some_and(|tail| tail.starts_with(']') || tail.starts_with('('))
         });
         if is_test && !stamped {
-            found.push(1 + code[..i].iter().filter(|&&c| c == b'\n').count());
+            found.push(line_of(&code, start));
         }
         run_end = end;
-        i = end;
     }
     found
+}
+
+/// The 1-based line of each `#[ts(...)]` attribute that has `export` itself as an argument.
+fn export_derive_lines(src: &str) -> Vec<usize> {
+    let code = code_only(src);
+    attributes(&code)
+        .into_iter()
+        .filter(|a| {
+            a.text
+                .strip_prefix("ts(")
+                .and_then(|rest| rest.strip_suffix(")]"))
+                .is_some_and(|args| args.split(',').any(|arg| arg == "export"))
+        })
+        .map(|a| line_of(&code, a.start))
+        .collect()
 }
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -187,13 +227,18 @@ fn every_test_carries_an_id() {
     for file in &files {
         let src = std::fs::read_to_string(file).expect("readable source file");
         let shown = file.strip_prefix(&crates).unwrap_or(file).display();
-        for line in unstamped_lines(&src) {
+        for line in unstamped_lines(&src)
+            .into_iter()
+            .chain(export_derive_lines(&src))
+        {
             missing.push(format!("crates/{shown}:{line}"));
         }
     }
     assert!(
         missing.is_empty(),
-        "{} test(s) carry no #[test_id]; run `test-registry stamp --path <file>`:\n{}",
+        "{} test(s) carry no #[test_id]; run `test-registry stamp --path <file>`:\n{}\n\
+         `#[ts(export)]` generates a test no id can be stamped on; call `export_all()` for the \
+         type in its crate's `src/ts_bindings.rs` instead",
         missing.len(),
         missing.join("\n")
     );
@@ -209,6 +254,18 @@ fn a_test_is_unstamped_unless_an_id_precedes_its_test_attribute() {
                #[test]\n#[test_id(t000002)]\nfn e() {}\n\
                #[cfg(test)]\nmod m {}\n";
     assert_eq!(unstamped_lines(src), [4, 6, 13]);
+}
+
+#[test_id(t9rgqh2)]
+#[test]
+fn a_ts_export_derive_is_found_only_as_a_bare_export_argument() {
+    let src = "#[ts(export)]\nstruct A;\n\
+               #[derive(TS)]\n#[ts(export, rename_all = \"camelCase\")]\nstruct B;\n\
+               #[ts(rename = \"export\")]\nstruct C;\n\
+               #[ts(export_to = \"x/\")]\nstruct D;\n\
+               // #[ts(export)]\n/* #[ts(export)] */\n\
+               const E: &str = \"#[ts(export)]\";\n";
+    assert_eq!(export_derive_lines(src), [1, 4]);
 }
 
 #[test_id(tzy9y2v)]

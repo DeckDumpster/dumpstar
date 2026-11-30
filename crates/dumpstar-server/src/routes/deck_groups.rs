@@ -22,8 +22,7 @@ pub fn routes() -> Router<AppState> {
 
 /// A group plus its decks.
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
-struct GroupDetail {
+pub(crate) struct GroupDetail {
     group: DeckGroup,
     decks: Vec<Deck>,
 }

@@ -17,7 +17,6 @@ use dumpstar_db::user_printings::{self, NewUserPrinting, UserPrinting};
 use crate::{AppError, AppState, blocking};
 
 #[derive(Debug, Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CreateMissingVariant {
     pub card_id: String,
     pub description: Option<String>,
@@ -32,7 +31,6 @@ pub struct CreateMissingVariant {
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CreateMissingVariantResult {
     pub user_printing: UserPrinting,
     pub copies: Vec<CollectionRow>,

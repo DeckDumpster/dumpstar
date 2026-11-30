@@ -12,7 +12,6 @@ const COLS: &str = "w.id, w.card_id, w.printing_id, w.max_price, w.priority, \
 
 /// A wishlist entry joined to its card.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct WishlistEntry {
     #[ts(type = "number")]
     pub id: i64,
@@ -44,7 +43,6 @@ pub struct WishlistEntry {
 
 /// Fields for adding a wish.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewWish {
     pub card_id: String,
     pub printing_id: Option<String>,
@@ -59,7 +57,6 @@ pub struct NewWish {
 
 /// Editable wish fields. A `None` field is left unchanged.
 #[derive(Debug, Clone, Default, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct WishEdit {
     pub max_price: Option<f64>,
     #[ts(type = "number | null")]

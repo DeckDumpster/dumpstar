@@ -26,7 +26,6 @@ use crate::error::{DbError, Result};
 
 /// One manual price observation for a printing.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct ManualPrice {
     #[ts(type = "number")]
     pub id: i64,
@@ -39,7 +38,6 @@ pub struct ManualPrice {
 
 /// Input fields for creating a manual price.
 #[derive(Debug, Clone, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct NewManualPrice {
     pub printing_id: String,
     pub price: f64,

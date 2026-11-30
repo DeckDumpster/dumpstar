@@ -177,7 +177,6 @@ struct ResolveRequest {
 /// The outcome of resolving a parked row: which side it landed on and the id
 /// of the created collection / sealed row.
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct UnresolvedResolveResult {
     /// `single` | `sealed`.
     pub kind: String,

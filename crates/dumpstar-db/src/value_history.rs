@@ -73,7 +73,6 @@ use crate::error::Result;
 /// FROZEN API contract (dumpstar-e1vo.1): the chart frontend (e1vo.2) is
 /// built against these exact field names.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct ValuePoint {
     /// `YYYY-MM-DD`.
     pub date: String,
@@ -86,7 +85,6 @@ pub struct ValuePoint {
 /// A single value line: the whole collection, one set, or one binder.
 /// FROZEN API contract (dumpstar-e1vo.1).
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct ValueSeries {
     /// `None` for the `all` dimension; otherwise the set_code or the
     /// binder-id-as-string that identifies this bucket.

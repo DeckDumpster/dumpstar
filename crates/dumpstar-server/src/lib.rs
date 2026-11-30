@@ -763,6 +763,9 @@ async fn shutdown_signal() {
 extern crate spira_test_id;
 
 #[cfg(test)]
+mod ts_bindings;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use axum::body::Body;

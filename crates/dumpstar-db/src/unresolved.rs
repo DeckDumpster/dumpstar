@@ -24,7 +24,6 @@ use crate::sealed_import::SealedResolutionReport;
 
 /// One open row of the dead-letter queue, as shown on `/ingest/unresolved`.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
 pub struct UnresolvedRow {
     #[ts(type = "number")]
     pub id: i64,

@@ -64,15 +64,13 @@ struct PrintingBody {
 }
 
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
-struct BulkAdded {
+pub(crate) struct BulkAdded {
     #[ts(type = "Array<number>")]
     ids: Vec<i64>,
 }
 
 #[derive(Serialize, ts_rs::TS)]
-#[ts(export)]
-struct BulkDeleted {
+pub(crate) struct BulkDeleted {
     #[ts(type = "number")]
     deleted: usize,
 }

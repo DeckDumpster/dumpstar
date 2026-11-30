@@ -1,9 +1,10 @@
 /**
  * `src/lib/types/` holds only files `cargo test` writes (sp-kn9imf.1.1.1). A file
  * left there with no Rust type behind it is never rewritten or removed, and
- * still reads as generated. What makes a type written is its entry in an
- * `export_all!(…)` list in a crate's `src/ts_bindings.rs`; the compiler
- * guarantees each entry names a real type.
+ * still reads as generated. Every binding must be listed in an `export_all!(…)`
+ * call in a crate's `src/ts_bindings.rs`, including one ts-rs would also write
+ * as another type's dependency; the compiler guarantees each entry names a real
+ * type.
  */
 
 import { test } from 'node:test';
@@ -66,7 +67,7 @@ test('every file in src/lib/types/ is written from an exported Rust type', () =>
 	assert.deepEqual(
 		strays,
 		[],
-		`not written by cargo test (no ts-rs header, or no export_all! entry in a crate's ` +
-			`src/ts_bindings.rs): ${strays.join(', ')}`
+		`no ts-rs header, or not listed in an export_all! call in a crate's ` +
+			`src/ts_bindings.rs: ${strays.join(', ')}`
 	);
 });

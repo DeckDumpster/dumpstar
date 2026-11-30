@@ -925,6 +925,34 @@ fn required_cache_fails_when_the_guard_does_not_build() {
     assert!(out.lines().any(|line| line == "SERVER_EXIT=143"), "{out}");
 }
 
+#[test_id(t3liuob)]
+#[test]
+fn the_guard_refuses_an_unset_variable_by_name_and_runs_nothing() {
+    let sandbox = Sandbox::new();
+    sccache_with_server(&sandbox, LIVE_SERVER);
+    let pinned = sandbox.path("sccache-dir/bin/sccache");
+    let log = sandbox.path("server.log");
+    let own = std::process::id().to_string();
+    // This process stands in for a live server: only the missing name refuses.
+    let all = [
+        ("DUMPSTAR_SCCACHE_SERVER_PID", own.as_str()),
+        ("DUMPSTAR_SCCACHE_REAL", pinned.to_str().unwrap()),
+        ("DUMPSTAR_SCCACHE_SERVER_LOG", log.to_str().unwrap()),
+    ];
+    for (missing, _) in all {
+        let out = sandbox
+            .command(env!("CARGO_BIN_EXE_sccache"))
+            .args(["rustc", "-vV"])
+            .envs(all.into_iter().filter(|(name, _)| *name != missing))
+            .output()
+            .expect("the guard runs");
+        assert_eq!(out.status.code(), Some(1), "{missing}: {out:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains(&format!("{missing} is not set")), "{said}");
+        assert_eq!(sandbox.log("sccache.log"), "", "{missing}");
+    }
+}
+
 #[test_id(tpvfd0v)]
 #[test]
 fn a_lost_server_under_on_is_said_once_and_the_run_goes_on_cold() {

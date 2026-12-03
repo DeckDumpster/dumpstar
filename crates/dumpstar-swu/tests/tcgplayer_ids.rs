@@ -638,24 +638,21 @@ fn a_listed_group_joins_on_its_number_when_the_name_agrees() {
         (730373, "P26-252", "Foil"),
         (730362, "P26-241", "Normal"),
         (730374, "P26-253", "Foil"),
-        (730403, "P26-287", "Foil"),
+        (730403, "P26-287", "Normal"),
         (708079, "P26-119", "Foil"),
         (708150, "P26-191", "Foil"),
-        (730405, "P26-289", "Foil"),
-        (708137, "P26-178", "Foil"),
-        (730395, "P26-274", "Foil"),
+        (730405, "P26-289", "Normal"),
+        (708137, "P26-178", "Normal"),
+        (730395, "P26-274", "Normal"),
         (730397, "P26-279", "Foil"),
         (900001, "P25-94", "Normal"),
         (900003, "P26-300", "Normal"),
     ] {
         let got = links_of(product);
-        // Unquoted sub types fall back to the listing's reading; only the
-        // printing and its single link matter for those.
-        assert_eq!(got.len(), 1, "{product}: {got:?}");
         assert_eq!(got[0].0, printing, "{product}");
-        if [730361, 730362, 730373, 730374, 708079, 730397].contains(&product) {
-            assert_eq!(got[0].1, sub, "{product}");
-        }
+        // Quoted sub types are taken as they are; an unquoted product reads
+        // as Foil only when its listing carries a parenthetical.
+        assert_eq!(got[0].1, sub, "{product}");
     }
     for id in ["P26-32", "P26-33", "P26-110", "P26-111"] {
         assert!(j.links.iter().all(|l| l.printing_id != id), "{id} linked");

@@ -57,6 +57,10 @@ official_without_tcgcsv	7499995534	the official catalog has this promo printing 
 official_without_tcgcsv	7686635334	the official catalog has this promo printing and TCGplayer lists no product for it
 official_without_tcgcsv	8660874785	the official catalog has this promo printing and TCGplayer lists no product for it
 official_without_tcgcsv	8977825391	the official catalog has this promo printing and TCGplayer lists no product for it
+official_without_tcgcsv	4190517999	the official catalog has this Icons 2027 base and TCGplayer lists no product for it
+official_without_tcgcsv	8762863430	the official catalog has this Icons 2027 base and TCGplayer lists no product for it
+official_without_tcgcsv	0098910510	the official catalog has this Icons 2027 base and TCGplayer lists no product for it
+official_without_tcgcsv	8699414647	the official catalog has this Icons 2027 base and TCGplayer lists no product for it
 tcgcsv_without_official	657043	TCGplayer lists this Season 1 sector/regional prize product; the official catalog has no printing of it, so there is nothing to link
 tcgcsv_without_official	657044	TCGplayer lists this Season 1 sector/regional prize product; the official catalog has no printing of it, so there is nothing to link
 tcgcsv_without_official	657045	TCGplayer lists this Season 1 sector/regional prize product; the official catalog has no printing of it, so there is nothing to link
@@ -187,7 +191,9 @@ tcgcsv_without_official	714466	TCGplayer lists this 2026 promo product (prize wa
 tcgcsv_without_official	714471	TCGplayer lists this 2026 promo product (prize wall, participation, staff, plastic or foil run); the official catalog has no printing of it yet, so there is nothing to link
 tcgcsv_without_official	714472	TCGplayer lists this 2026 promo product (prize wall, participation, staff, plastic or foil run); the official catalog has no printing of it yet, so there is nothing to link
 tcgcsv_without_official	721766	TCGplayer lists an oversized Costco promo; the official catalog carries no printing of an oversized card
+tcgcsv_without_official	735421	TCGplayer lists this Icons 2027 Showcase product (#567); the official catalog has no IC27 #567, so there is no printing to join
 truncated_subtitle	n:jarjarbinksmesapropose	the official API publishes Jar Jar Binks' subtitle as 'Mesa Propose…' on every printing and TCGplayer lists it as 'Mesa Propose'; no source the importer reads has a longer one
+unmapped_group	24959	the official catalog has no G26 set (2026 Gift Box) yet; the group maps itself by its abbreviation once the official API publishes it
 unmatched_price	552141:Foil	TCGplayer quotes this product in a subtype (Foil or Normal) for which the official catalog has no printing; the price has no printing to attach to
 unmatched_price	588396:Foil	TCGplayer quotes this product in a subtype (Foil or Normal) for which the official catalog has no printing; the price has no printing to attach to
 unmatched_price	643590:Normal	TCGplayer quotes this product in a subtype (Foil or Normal) for which the official catalog has no printing; the price has no printing to attach to
@@ -210,6 +216,11 @@ unmatched_price	708096:Foil	TCGplayer quotes this product in a subtype (Foil or 
 unmatched_price	708097:Foil	TCGplayer quotes this product in a subtype (Foil or Normal) for which the official catalog has no printing; the price has no printing to attach to
 unmatched_price	708098:Foil	TCGplayer quotes this product in a subtype (Foil or Normal) for which the official catalog has no printing; the price has no printing to attach to
 unmatched_price	708099:Foil	TCGplayer quotes this product in a subtype (Foil or Normal) for which the official catalog has no printing; the price has no printing to attach to
+unmatched_price	735416:Foil	the product is in the 2026 Gift Box group, which the official catalog does not yet list (no G26 set), so the Foil price has no printing to attach to
+unmatched_price	735418:Foil	the product is in the 2026 Gift Box group, which the official catalog does not yet list (no G26 set), so the Foil price has no printing to attach to
+unmatched_price	735419:Foil	the product is in the 2026 Gift Box group, which the official catalog does not yet list (no G26 set), so the Foil price has no printing to attach to
+unmatched_price	540174:Foil	TCGplayer quotes this product in a subtype (Foil or Normal) for which the official catalog has no printing; the price has no printing to attach to
+unmatched_price	588432:Foil	TCGplayer quotes this product in a subtype (Foil or Normal) for which the official catalog has no printing; the price has no printing to attach to
 wrong_group	0279989946	official files this Season 1 prize printing under its P26 number; TCGplayer sells it in the Season 1 group (24487), and its number and name match the product exactly
 wrong_group	0325991067	official files this Season 1 prize printing under its P26 number; TCGplayer sells it in the Season 1 group (24487), and its number and name match the product exactly
 wrong_group	0348312698	official files this Season 1 prize printing under its P26 number; TCGplayer sells it in the Season 1 group (24487), and its number and name match the product exactly

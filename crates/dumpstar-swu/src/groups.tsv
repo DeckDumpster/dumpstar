@@ -23,8 +23,8 @@
 23453	*	promo	Prerelease Judge|SS Judge
 23455	*	promo	SS Participation|SS Top 8|SS Top 4|SS Finalist|SS Champion
 # Groups of one official set. A product joins the printing of that set with its
-# number when the card name agrees (the parenthetical is ignored) and no other
-# product of a listed group claims the number. What that leaves is matched on
+# number when the card name agrees (the parenthetical is ignored); where listed groups share
+# a number, the card name settles which product it means. What that leaves is matched on
 # name and parenthetical, within that set.
 24790	C26	listed
 24385	C25	listed

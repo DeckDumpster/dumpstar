@@ -473,6 +473,79 @@ pub fn join_with(
         }
     };
 
+    // sp-ry48eq: a listed group's number is the official collector number, so a
+    // product joins the printing of its set with that number when the card name
+    // agrees (the parenthetical is ignored). Only a number one product claims
+    // and one printing carries is taken; anything else is left to the passes
+    // below.
+    let sub_types_of = |product: i64, pr: &OfficialPrinting| -> Vec<String> {
+        match extra.sub_types.get(&product).map(Vec::as_slice) {
+            Some([only]) => vec![only.clone()],
+            Some(many) if many.contains(&pr.finish) => vec![pr.finish.clone()],
+            Some(many) if !many.is_empty() => many.to_vec(),
+            _ => {
+                // No price seen yet: the listing says which. A foil, a
+                // Serialized, a Showcase or a promo is quoted as Foil.
+                let foil = match listings.iter().find(|l| l.product.product_id == product) {
+                    Some(l) => !matches!(l.qualifier.as_str(), "" | "hyperspace" | "prestige"),
+                    None => pr.finish == "Foil",
+                };
+                vec![if foil { "Foil" } else { "Normal" }.into()]
+            }
+        }
+    };
+    let remedial_ids: BTreeSet<&str> = extra
+        .remedial
+        .iter()
+        .map(|r| r.printing_id.as_str())
+        .collect();
+    let mut claims: BTreeMap<(&str, String), Vec<&ProductRecord>> = BTreeMap::new();
+    for p in products {
+        let Some(info) = groups
+            .get(&p.group_id)
+            .filter(|i| i.kind == GroupKind::Listed)
+        else {
+            continue;
+        };
+        match p.number.as_deref() {
+            Some(n) if !n.contains("//") => claims
+                .entry((info.set_code.as_str(), norm_number(n)))
+                .or_default()
+                .push(p),
+            _ => {}
+        }
+    }
+    for ((set, number), ps) in &claims {
+        let [p] = ps.as_slice() else { continue };
+        let want = name_key(split_paren(&p.name).0);
+        let cands: Vec<&OfficialPrinting> = printings
+            .iter()
+            .filter(|o| {
+                o.set_code == *set
+                    && norm_number(&o.number) == *number
+                    && !remedial_ids.contains(o.printing_id.as_str())
+                    && name_key(&format!(
+                        "{}{}",
+                        o.name,
+                        o.subtitle.as_deref().unwrap_or("")
+                    )) == want
+            })
+            .collect();
+        let [pr] = cands.as_slice() else { continue };
+        if linked.contains(pr.printing_id.as_str()) {
+            continue;
+        }
+        for sub in sub_types_of(p.product_id, pr) {
+            out.links.push(Link {
+                printing_id: pr.printing_id.clone(),
+                product_id: p.product_id,
+                sub_type_name: sub,
+            });
+        }
+        matched_products.insert(p.product_id);
+        linked.insert(&pr.printing_id);
+    }
+
     let mut off_by_key: BTreeMap<Key, Vec<&OfficialPrinting>> = BTreeMap::new();
     for pr in printings {
         off_by_key
@@ -488,6 +561,20 @@ pub fn join_with(
         let Some(cands) = by_key.get(key) else {
             continue;
         };
+        let cands: Vec<(&ProductRecord, String)> = cands
+            .iter()
+            .filter(|(p, _)| !matched_products.contains(&p.product_id))
+            .cloned()
+            .collect();
+        let offs: Vec<&OfficialPrinting> = offs
+            .iter()
+            .copied()
+            .filter(|o| !linked.contains(o.printing_id.as_str()))
+            .collect();
+        if cands.is_empty() || offs.is_empty() {
+            continue;
+        }
+        let (cands, offs) = (&cands, &offs);
         // Two products can carry one number (a misprinted `83/64`); the name
         // tells them apart when only one agrees with an official printing.
         let named: Vec<&(&ProductRecord, String)> = cands
@@ -709,22 +796,6 @@ pub fn join_with(
     // (a Costco Leia under Ashes of the Empire), so the candidates are every
     // group of the printing's own set, plus -- for a variant only a promo has
     // -- every group at all. One candidate, claimed by one printing, or none.
-    let sub_types_of = |product: i64, pr: &OfficialPrinting| -> Vec<String> {
-        match extra.sub_types.get(&product).map(Vec::as_slice) {
-            Some([only]) => vec![only.clone()],
-            Some(many) if many.contains(&pr.finish) => vec![pr.finish.clone()],
-            Some(many) if !many.is_empty() => many.to_vec(),
-            _ => {
-                // No price seen yet: the listing says which. A foil, a
-                // Serialized, a Showcase or a promo is quoted as Foil.
-                let foil = match listings.iter().find(|l| l.product.product_id == product) {
-                    Some(l) => !matches!(l.qualifier.as_str(), "" | "hyperspace" | "prestige"),
-                    None => pr.finish == "Foil",
-                };
-                vec![if foil { "Foil" } else { "Normal" }.into()]
-            }
-        }
-    };
     let mut listed: BTreeMap<i64, Vec<&OfficialPrinting>> = BTreeMap::new();
     for pr in printings
         .iter()

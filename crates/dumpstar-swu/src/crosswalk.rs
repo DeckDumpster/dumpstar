@@ -475,7 +475,8 @@ pub fn join_with(
 
     // sp-ry48eq: a listed group's number is the official collector number, so a
     // product joins the printing of its set with that number when the card name
-    // agrees (the parenthetical is ignored). Only a number one product claims
+    // agrees (the parenthetical is ignored). Where listed groups share a number the
+    // name settles it; only a number one product then claims
     // and one printing carries is taken; anything else is left to the passes
     // below.
     let sub_types_of = |product: i64, pr: &OfficialPrinting| -> Vec<String> {
@@ -516,7 +517,28 @@ pub fn join_with(
         }
     }
     for ((set, number), ps) in &claims {
-        let [p] = ps.as_slice() else { continue };
+        // A number two listed groups share is settled by the card name: keep the
+        // products whose name is that of a printing carrying the number.
+        let names: BTreeSet<String> = printings
+            .iter()
+            .filter(|o| {
+                o.set_code == *set
+                    && norm_number(&o.number) == *number
+                    && !remedial_ids.contains(o.printing_id.as_str())
+            })
+            .map(|o| {
+                name_key(&format!(
+                    "{}{}",
+                    o.name,
+                    o.subtitle.as_deref().unwrap_or("")
+                ))
+            })
+            .collect();
+        let agreeing: Vec<&&ProductRecord> = ps
+            .iter()
+            .filter(|p| names.contains(&name_key(split_paren(&p.name).0)))
+            .collect();
+        let [p] = agreeing.as_slice() else { continue };
         let want = name_key(split_paren(&p.name).0);
         let cands: Vec<&OfficialPrinting> = printings
             .iter()

@@ -497,6 +497,13 @@ fn a_listed_group_joins_on_its_number_when_the_name_agrees() {
         off("P26", "287", "RQ Top 4", "The Stranger", "No Survivors"),
         off(
             "P26",
+            "283",
+            "Standard",
+            "The Cyborg Mech",
+            "Mysterious Threat",
+        ),
+        off(
+            "P26",
             "119",
             "GC Participation",
             "The Mandalorian",
@@ -579,6 +586,15 @@ fn a_listed_group_joins_on_its_number_when_the_name_agrees() {
             "253",
         ),
         product(730403, 24854, "The Stranger - No Survivors", "287"),
+        product(730401, 24854, "The Cyborg Mech - Mysterious Threat", "283"),
+        product(
+            711405,
+            24784,
+            "Fortress of the Great Mothers (Plastic)",
+            "283",
+        ),
+        product(711407, 24784, "Ancient Henge (Plastic)", "287"),
+        product(711412, 24784, "Jedi Temple (Plastic)", "287"),
         product(
             708079,
             24784,
@@ -608,6 +624,7 @@ fn a_listed_group_joins_on_its_number_when_the_name_agrees() {
         (730362, vec!["Normal".to_string()]),
         (730373, vec!["Foil".to_string()]),
         (730374, vec!["Foil".to_string()]),
+        (730401, vec!["Foil".to_string()]),
         (708079, vec!["Foil".to_string()]),
         (730397, vec!["Foil".to_string()]),
     ]);
@@ -639,6 +656,7 @@ fn a_listed_group_joins_on_its_number_when_the_name_agrees() {
         (730362, "P26-241", "Normal"),
         (730374, "P26-253", "Foil"),
         (730403, "P26-287", "Normal"),
+        (730401, "P26-283", "Foil"),
         (708079, "P26-119", "Foil"),
         (708150, "P26-191", "Foil"),
         (730405, "P26-289", "Normal"),
@@ -654,6 +672,12 @@ fn a_listed_group_joins_on_its_number_when_the_name_agrees() {
         // as Foil only when its listing carries a parenthetical.
         assert_eq!(got[0].1, sub, "{product}");
     }
+    assert!(
+        j.links
+            .iter()
+            .all(|l| !(l.product_id == 730401 && l.sub_type_name == "Normal")),
+        "730401 linked Normal"
+    );
     for id in ["P26-32", "P26-33", "P26-110", "P26-111"] {
         assert!(j.links.iter().all(|l| l.printing_id != id), "{id} linked");
     }
@@ -663,7 +687,10 @@ fn a_listed_group_joins_on_its_number_when_the_name_agrees() {
         "remedial_conflict",
     ] {
         assert!(
-            j.alarms.iter().all(|a| a.kind != kind),
+            // The Plastic bases have no official printing; the table of
+            // accepted alarms passes them.
+            j.alarms.iter().all(|a| a.kind != kind
+                || ["711405", "711407", "711412"].contains(&a.key.as_str())),
             "{kind}: {:?}",
             j.alarms
         );

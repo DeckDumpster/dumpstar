@@ -1,0 +1,2 @@
+# The host dumpstar is deployed on. Read by deploy/install-host-lib.sh; never derived.
+ubuntu-mini-0

@@ -37,6 +37,15 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 dumpstar_store_adopt_instance "$INSTANCE"
 dumpstar_store_activate
 
+# An explicit teardown ends the owner-bound removal a --test setup started
+# (deploy/test-reaper.sh), which would otherwise tear down a later instance of the
+# same name. The reaper's own run keeps itself alive.
+if [ "${DUMPSTAR_TEST_REAPER:-}" != 1 ]; then
+    systemctl --user stop "dumpstar-test-reaper-${INSTANCE}.service" 2>/dev/null || true
+    systemctl --user reset-failed "dumpstar-test-reaper-${INSTANCE}.service" 2>/dev/null || true
+    rm -rf "${XDG_RUNTIME_DIR}/dumpstar-test-reaper-${INSTANCE}"
+fi
+
 echo "==> Stopping ${SERVICE_NAME}..."
 systemctl --user stop "$SERVICE_NAME" 2>/dev/null || true
 
@@ -97,6 +106,9 @@ done
 podman rmi "dumpstar:${INSTANCE}" 2>/dev/null || true
 
 if [ "$PURGE" = true ]; then
+    # A one-off container an interrupted setup left on the volume holds it.
+    podman ps -a -q --filter "volume=dumpstar-${INSTANCE}-data" 2>/dev/null \
+        | xargs -r podman rm -f >/dev/null 2>&1 || true
     podman volume rm "dumpstar-${INSTANCE}-data" 2>/dev/null || true
     # Litestream config + AWS creds for this instance (holds secrets).
     rm -rf "$HOME/.config/dumpstar/${INSTANCE}"

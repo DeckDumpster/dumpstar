@@ -32,6 +32,16 @@
 #            once with `deploy/seed.sh --volume`). Falls back to a full
 #            `dumpstar setup` if no seed volume exists.
 #
+# A --test instance lasts exactly as long as the run that owns it: the process
+# that ran this script, or DUMPSTAR_TEST_RUN_PID. Setup starts a transient user
+# unit (dumpstar-test-reaper-<instance>, deploy/test-reaper.sh) that waits for the
+# owner and then runs `teardown.sh <instance> --purge`, so it is removed however
+# the owner ends, SIGKILL included (no EXIT trap is relied on). It leaves, until
+# then: the Quadlet files, container, data volume, image dumpstar:<instance>,
+# ~/.config/dumpstar/<instance>/ and the JWKS unit. Its units are not wanted by
+# default.target (never started at boot) and dumpstar:latest is not moved. An
+# explicit teardown first stops the reaper; the reaper finding it gone is fine.
+#
 # After plain setup, populate the catalog with deploy/seed.sh and start the
 # service with: systemctl --user start dumpstar-<instance>
 #
@@ -91,6 +101,24 @@ if ! grep -q "Linger=yes" <<<"$(loginctl show-user "${USER:-$(id -un)}" -p Linge
     echo "  Fix: loginctl enable-linger ${USER:-$(id -un)}"
 fi
 
+# --- Bind a --test instance to its owner ------------------------------------
+# Before anything is created, so an owner killed at any later point still has
+# its instance removed. The scripts are copied away from the checkout first.
+if [ "$TEST" = true ]; then
+    REAPER_UNIT="dumpstar-test-reaper-${INSTANCE}"
+    REAPER_SNAP="${XDG_RUNTIME_DIR}/${REAPER_UNIT}"
+    systemctl --user stop "${REAPER_UNIT}.service" 2>/dev/null || true
+    systemctl --user reset-failed "${REAPER_UNIT}.service" 2>/dev/null || true
+    rm -rf "$REAPER_SNAP"
+    mkdir -p "$REAPER_SNAP/deploy" "$REAPER_SNAP/tests/lib"
+    cp "$SCRIPT_DIR/test-reaper.sh" "$SCRIPT_DIR/teardown.sh" "$SCRIPT_DIR/store-lib.sh" "$REAPER_SNAP/deploy/"
+    cp "$REPO_DIR/tests/lib/access.sh" "$REAPER_SNAP/tests/lib/"
+    systemd-run --user --quiet --unit "$REAPER_UNIT" \
+        ${DUMPSTAR_STORE_ROOT:+--setenv=DUMPSTAR_STORE_ROOT="$DUMPSTAR_STORE_ROOT"} \
+        bash "$REAPER_SNAP/deploy/test-reaper.sh" "$INSTANCE" "${DUMPSTAR_TEST_RUN_PID:-$PPID}" "$$" \
+        || { echo "ERROR: could not start the test reaper ${REAPER_UNIT}"; exit 1; }
+fi
+
 # --- Build the image --------------------------------------------------------
 # Or tag one already built: deploy/ci.sh calls this script twice per run and
 # three other gates build the same content again, so it builds once up front and
@@ -105,7 +133,8 @@ else
     echo "==> Building image dumpstar:${INSTANCE}..."
 fi
 dumpstar_image_ensure "dumpstar:${INSTANCE}" "$REPO_DIR"
-podman tag "dumpstar:${INSTANCE}" dumpstar:latest
+# A --test instance never moves dumpstar:latest, which is prod's (sp-gjsvqd).
+[ "$TEST" = true ] || podman tag "dumpstar:${INSTANCE}" dumpstar:latest
 
 # --- Install the unit files -------------------------------------------------
 # Every Quadlet + systemd-user unit this checkout ships for the instance, in one

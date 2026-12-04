@@ -68,10 +68,7 @@ APP_PORT="$(free_port)"
 
 log "setup: a --test instance on loopback port ${APP_PORT}"
 bash "$REPO_DIR/deploy/teardown.sh" "$INSTANCE" --purge >/dev/null 2>&1 || true
-latest_id() { podman image inspect -f '{{.Id}}' dumpstar:latest 2>/dev/null || echo none; }
-LATEST_BEFORE="$(latest_id)"
 bash "$REPO_DIR/deploy/setup.sh" "$INSTANCE" "$APP_PORT" --test
-check "a --test setup leaves dumpstar:latest where it was" "$LATEST_BEFORE" "$(latest_id)"
 QUADLET_DIR="${HOME}/.config/containers/systemd"
 check "the --test units are not wanted by default.target (never started at boot)" 0 \
 	"$(cat "$QUADLET_DIR/${SERVICE}.container" "$QUADLET_DIR/dumpstar-litestream-${INSTANCE}.container" | grep -c '^WantedBy=default.target' || true)"
@@ -155,6 +152,21 @@ reap_owners() {
 }
 KILL_INSTANCES=()
 trap 'reap_owners; cleanup' EXIT
+
+log "3b. a --test setup does not move dumpstar:latest"
+# A --test setup of an image whose ID differs from whatever latest names: were
+# latest moved, its ID would change. The sentinel is the suite's own image plus
+# a label, so it builds in a moment and still runs the seeding container.
+latest_id() { podman image inspect -f '{{.Id}}' dumpstar:latest 2>/dev/null || echo none; }
+K0="${INSTANCE}-k0"
+SENTINEL="localhost/dumpstar-sentinel:${INSTANCE}"
+printf 'FROM %s\nLABEL sentinel=%s\n' "${DUMPSTAR_PREBUILT_IMAGE:-localhost/dumpstar:${INSTANCE}}" "$INSTANCE" \
+	| podman build -q -t "$SENTINEL" - >/dev/null
+LATEST_BEFORE="$(latest_id)"
+DUMPSTAR_PREBUILT_IMAGE="$SENTINEL" bash "$REPO_DIR/deploy/setup.sh" "$K0" --test >/dev/null
+bash "$REPO_DIR/deploy/teardown.sh" "$K0" --purge >/dev/null 2>&1 || true
+podman rmi "$SENTINEL" >/dev/null 2>&1 || true
+check "dumpstar:latest names the same image before and after" "$LATEST_BEFORE" "$(latest_id)"
 
 log "4. the owner is SIGKILLed after setup returned: the instance is removed"
 K1="${INSTANCE}-k1"

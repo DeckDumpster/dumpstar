@@ -1,16 +1,20 @@
 {
   "Rules": [
     {
-      "ID": "dumpstar-tenant-zone-90-day-expiry",
+      "ID": "tenant-zone-retention",
       "Status": "Enabled",
       "Filter": {
         "Prefix": "tenant/"
       },
-      "Expiration": {
-        "Days": 90
-      },
       "NoncurrentVersionExpiration": {
-        "NoncurrentDays": 90
+        "NoncurrentDays": 7
+      }
+    },
+    {
+      "ID": "abort-incomplete-multipart",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": ""
       },
       "AbortIncompleteMultipartUpload": {
         "DaysAfterInitiation": 7

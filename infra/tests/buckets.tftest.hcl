@@ -72,10 +72,16 @@ run "lake_lifecycle_is_scoped_to_the_lake_bucket_and_tenant_zone" {
   }
   assert {
     condition = alltrue([
-      for r in aws_s3_bucket_lifecycle_configuration.lake.rule :
-      length(r.expiration) == 0 || (r.filter[0].prefix == "tenant/" && r.expiration[0].days == 90)
+      for r in aws_s3_bucket_lifecycle_configuration.lake.rule : length(r.expiration) == 0
     ])
-    error_message = "the only current-object expiry in the lake is tenant/ at 90 days"
+    error_message = "no lake rule may expire current objects: a live tenant's zone data stays until a purge removes it"
+  }
+  assert {
+    condition = anytrue([
+      for r in aws_s3_bucket_lifecycle_configuration.lake.rule :
+      length(r.filter) > 0 && r.filter[0].prefix == "tenant/" && length(r.noncurrent_version_expiration) == 1
+    ])
+    error_message = "the tenant/ rule must expire noncurrent versions, so a purged tenant's old versions go"
   }
   assert {
     condition = alltrue([

@@ -2226,6 +2226,7 @@ if [ "$1" = run ]; then
 	if [ "$SUB" = holdings ]; then
 		case "${DUMPSTAR_TEST_READBACK_RC:-0}" in
 		2) printf '    skipped 01J0000000000000000000000B: no database at /data/tenants\n' ;;
+		4) printf '    skipped 01J0000000000000000000000A: VANISHED 01J0000000000000000000000A: 3 card(s) and 2 sealed lot(s) staged by the previous read are gone. Repair with: dumpstar outbox emit --all --tenant alice\n' ;;
 		esac
 		exit "${DUMPSTAR_TEST_READBACK_RC:-0}"
 	fi
@@ -2328,6 +2329,22 @@ check "…saying the shipment worked and the read-back did not" "1" \
 	"$(printf '%s' "$SH_RB_FAILED" | grep -c 'READ BACK FAILED' || true)"
 check "…while the shipment half still reported its own OK" "1" \
 	"$(printf '%s' "$SH_RB_FAILED" | grep -c 'ship: OK' || true)"
+
+# sp-5lkx6y: a read-back that REFUSED a tenant for vanished holdings is its own
+# status, is alarmed with the repair named, and outranks everything but a GAP.
+SH_RB_VANISHED="$(DUMPSTAR_TEST_READBACK_RC=4 run_ship)"
+check "a vanished-holdings refusal exits 4" "1" \
+	"$(printf '%s' "$SH_RB_VANISHED" | grep -c 'RC=4$' || true)"
+check "…alarmed as VANISHED HOLDINGS, not as a partial read-back" "1" \
+	"$(printf '%s' "$SH_RB_VANISHED" | grep -c 'ship: VANISHED HOLDINGS' || true)"
+check "…naming the repair command" "1" \
+	"$(printf '%s' "$SH_RB_VANISHED" | grep -m1 -c 'dumpstar outbox emit --all --tenant' || true)"
+SH_RB_VANISHED_GAP="$(DUMPSTAR_TEST_JOB_RC=3 DUMPSTAR_TEST_READBACK_RC=4 run_ship)"
+check "a gap still outranks a vanished-holdings refusal" "1" \
+	"$(printf '%s' "$SH_RB_VANISHED_GAP" | grep -c 'RC=3$' || true)"
+SH_RB_VANISHED_FAIL="$(DUMPSTAR_TEST_JOB_RC=2 DUMPSTAR_TEST_READBACK_RC=4 run_ship)"
+check "a vanished-holdings refusal outranks a partial shipment" "1" \
+	"$(printf '%s' "$SH_RB_VANISHED_FAIL" | grep -c 'RC=4$' || true)"
 
 # 1 beats 2: a partial shipment whose read-back reached nobody is a failure,
 # because nobody gets valued either way.

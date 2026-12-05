@@ -349,7 +349,7 @@ fn do_status(a: &ScopeArgs) -> anyhow::Result<i32> {
 
 /// The zone, back into every tenant's `zone_holdings`.
 ///
-/// Exit status is [`Outcome`]'s, minus the gap — a reader cannot detect one,
+/// Exit status is [`Outcome`]'s, minus the gap, plus [`dumpstar_ship::EXIT_VANISHED`] — a reader cannot detect a gap,
 /// and pretending otherwise would give the wrapper a status the run cannot
 /// substantiate. Gaps are the shipper's to find, and it has already recorded
 /// them in the collection this run is writing into.
@@ -378,9 +378,10 @@ fn do_holdings(a: &ScopeArgs) -> anyhow::Result<i32> {
     let _ = std::io::stdout().flush();
 
     let mut skipped = Vec::new();
+    let mut vanished = 0usize;
     for tenant in &tenants {
         let id = &tenant.user.database_id;
-        match materialize_one(source.as_ref(), &config, &registry, tenant, &read_at) {
+        match dumpstar_ship::read_back_one(source.as_ref(), &config, &registry, tenant, &read_at) {
             Ok(Some(holdings)) => println!(
                 "    {} ({}): {} card(s) + {} sealed lot(s) from {} part(s) over {} \
                  partition(s), through seq {}",
@@ -400,6 +401,11 @@ fn do_holdings(a: &ScopeArgs) -> anyhow::Result<i32> {
             ),
             Err(e) => {
                 let why = e.to_string();
+                if e.downcast_ref::<dumpstar_ship::VanishedHoldings>()
+                    .is_some()
+                {
+                    vanished += 1;
+                }
                 println!(
                     "    skipped {id}: {}",
                     why.lines().next().unwrap_or(why.as_str())
@@ -418,69 +424,33 @@ fn do_holdings(a: &ScopeArgs) -> anyhow::Result<i32> {
         );
         return Ok(Outcome::Clean.code());
     }
-    let outcome = if skipped.len() == tenants.len() {
+    if vanished > 0 {
+        eprintln!(
+            "!! VANISHED HOLDINGS — {vanished} tenant(s) refused, left as the previous read \
+             wrote them; {} other skip(s):",
+            skipped.len() - vanished
+        );
+    } else if skipped.len() == tenants.len() {
         eprintln!(
             "FAILED — nothing materialised. Every one of the {} registered tenant(s) was \
              skipped, which is a fault of the run rather than of any tenant:",
             tenants.len()
         );
-        Outcome::Failed
     } else {
         eprintln!(
             "PARTIAL — {} of {} tenant(s) skipped:",
             skipped.len(),
             tenants.len()
         );
-        Outcome::Partial
-    };
+    }
     for (id, why) in &skipped {
         eprintln!("  {id}: {why}");
     }
-    Ok(outcome.code())
-}
-
-/// One tenant. `Ok(None)` is a deliberate revocation, which is not a failure.
-fn materialize_one(
-    source: &dyn dumpster_kit_lake::ObjectSource,
-    config: &dumpster_kit_lake::TenantZoneConfig,
-    registry: &rusqlite::Connection,
-    tenant: &dumpstar_db::tenants::Tenant,
-    read_at: &str,
-) -> anyhow::Result<Option<dumpster_kit_ship::ZoneHoldings>> {
-    let id = &tenant.user.database_id;
-    // The key first, before the database is opened — the same order the
-    // shipper uses, and for the same reason: a tenant whose holdings we have
-    // undertaken not to hold is not one to go looking for.
-    let key = match dumpster_kit_keys::tenant_key(&dumpstar_ship::key_env(), registry, id) {
-        Ok(key) => key,
-        Err(e) if e.is_deliberate_revocation() => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    anyhow::ensure!(
-        tenant.path.exists(),
-        "no database at {} for {id}",
-        tenant.path.display()
-    );
-
-    let holdings =
-        dumpster_kit_ship::zone::read(source, config, &key, id, dumpstar_db::outbox::ZONE_SOURCES)?;
-    // Named, not merely counted (pd-bbv7). A source the zone carries and this
-    // reader has no staging table for is a holding nothing values, every
-    // night, and the operator has to be able to read WHICH from one line.
-    for (table, count) in &holdings.declined {
-        eprintln!(
-            "    {id}: {count} event(s) from `{table}` were not materialised — this reader \
-             has no staging table for it, so nothing values those holdings"
-        );
-    }
-    let conn = dumpstar_db::open_user(&tenant.path)?;
-    dumpster_kit_ship::zone::materialize(
-        &conn,
-        &holdings,
-        dumpstar_db::outbox::ZONE_SOURCES,
-        read_at,
-    )?;
-    Ok(Some(holdings))
+    Ok(dumpstar_ship::readback_exit_code(
+        tenants.len(),
+        skipped.len(),
+        vanished,
+    ))
 }
 
 fn do_decrypt(a: &DecryptArgs) -> anyhow::Result<i32> {

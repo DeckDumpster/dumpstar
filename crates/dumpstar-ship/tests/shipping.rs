@@ -1143,6 +1143,165 @@ fn a_change_that_has_not_shipped_is_not_in_the_staged_holdings() {
     assert_eq!(dump(&conn, "zone_holdings"), dump(&conn, "collection"));
 }
 
+/// sp-5lkx6y. The zone's oldest parts expire; a read-back that replaced the staged tables with
+/// whatever the zone reduces to shrank a tenant overnight with every job green.
+#[test_id(t0zy8yo)]
+#[test]
+fn a_read_back_refuses_a_tenant_whose_staged_holdings_vanished_without_a_deletion() {
+    let world = World::new();
+    let alice = world.tenant("alice", ALICE);
+    let bob = world.tenant("bob", BOB);
+    let conn = world.collection(ALICE);
+    add_holdings(&conn, 3, "2026-08-13");
+    add_sealed(&conn, 2, "2026-08-13");
+    add_holdings(&conn, 1, "2026-08-14");
+    add_holdings(&world.collection(BOB), 2, "2026-08-13");
+    let tenants = [alice.clone(), bob.clone()];
+    assert_eq!(ship(&world, &tenants, 100).outcome(), Outcome::Clean);
+
+    let (source, cfg) = (world.zone(), config());
+    let registry = world.registry();
+    let read = |t: &dumpstar_db::tenants::Tenant, at: &str| {
+        dumpstar_ship::read_back_one(&source, &cfg, &registry, t, at)
+    };
+    assert!(read(&alice, "2026-08-14T09:00:00Z").unwrap().is_some());
+    assert!(read(&bob, "2026-08-14T09:00:00Z").unwrap().is_some());
+    let staged = |c: &Connection| {
+        (
+            dump(c, "zone_holdings"),
+            dump(c, "zone_sealed_holdings"),
+            c.query_row(
+                "SELECT quote(parts) || quote(events) || quote(max_seq) || quote(partitions) \
+                 || quote(rows) || quote(per_source) || quote(read_at) FROM zone_holdings_run",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap(),
+        )
+    };
+    let before = staged(&conn);
+    assert_eq!(before.0.len(), 4);
+
+    // The zone loses alice's oldest day, and nothing was deleted.
+    std::fs::remove_dir_all(world.zone_root.join(format!(
+        "tenant/database_id={ALICE}/dataset=holdings/as_of=2026-08-13"
+    )))
+    .unwrap();
+
+    let err = read(&alice, "2026-08-15T09:00:00Z").unwrap_err();
+    let vanished = err
+        .downcast_ref::<dumpstar_ship::VanishedHoldings>()
+        .unwrap_or_else(|| panic!("not a vanished-holdings refusal: {err}"));
+    assert_eq!(vanished.per_source.get("collection"), Some(&3));
+    assert_eq!(vanished.per_source.get("sealed_collection"), Some(&2));
+    let message = err.to_string();
+    assert!(
+        message.contains("3 card(s)")
+            && message.contains("2 sealed lot(s)")
+            && message.contains(ALICE)
+            && message.contains("dumpstar outbox emit --all --tenant alice"),
+        "{message}"
+    );
+    assert_eq!(staged(&conn), before, "the previous read is left untouched");
+    // Every other tenant is still read.
+    assert!(read(&bob, "2026-08-15T09:00:00Z").unwrap().is_some());
+    assert_eq!(
+        dumpstar_ship::readback_exit_code(2, 1, 1),
+        dumpstar_ship::EXIT_VANISHED,
+        "the status deploy/ship.sh pages on, not the skip's 2"
+    );
+}
+
+/// A delete that has shipped is an explanation, not a vanishing — for a card and for a sealed
+/// lot, which share `row_id` 1.
+#[test_id(tamuihq)]
+#[test]
+fn a_holding_deleted_in_the_collection_and_shipped_is_not_refused() {
+    let world = World::new();
+    let alice = world.tenant("alice", ALICE);
+    let conn = world.collection(ALICE);
+    add_holdings(&conn, 3, "2026-08-13");
+    add_sealed(&conn, 2, "2026-08-13");
+    ship(&world, std::slice::from_ref(&alice), 100);
+    let (source, cfg) = (world.zone(), config());
+    let registry = world.registry();
+    dumpstar_ship::read_back_one(&source, &cfg, &registry, &alice, "2026-08-14T09:00:00Z").unwrap();
+
+    let after = high_water(&conn);
+    conn.execute("DELETE FROM collection WHERE id IN (1, 2)", [])
+        .unwrap();
+    conn.execute("DELETE FROM sealed_collection", []).unwrap();
+    redate(&conn, after, "2026-08-14");
+    ship(&world, std::slice::from_ref(&alice), 100);
+
+    dumpstar_ship::read_back_one(&source, &cfg, &registry, &alice, "2026-08-15T09:00:00Z").unwrap();
+    assert_eq!(dump(&conn, "zone_holdings").len(), 1);
+    assert_eq!(dump(&conn, "zone_sealed_holdings").len(), 0);
+    assert_eq!(dumpstar_ship::readback_exit_code(1, 0, 0), 0);
+}
+
+/// A delete excuses only its own `(source_table, row_id)`: a shipped delete of sealed lot 1 does
+/// not explain card 1 vanishing, and deleting card 2 does not explain card 1.
+#[test_id(tu0sj6d)]
+#[test]
+fn a_deletion_explains_only_its_own_row_in_its_own_table() {
+    let world = World::new();
+    let alice = world.tenant("alice", ALICE);
+    let conn = world.collection(ALICE);
+    add_holdings(&conn, 2, "2026-08-13");
+    add_sealed(&conn, 2, "2026-08-13");
+    ship(&world, std::slice::from_ref(&alice), 100);
+    let (source, cfg) = (world.zone(), config());
+    let registry = world.registry();
+    dumpstar_ship::read_back_one(&source, &cfg, &registry, &alice, "2026-08-14T09:00:00Z").unwrap();
+
+    // Delete card 2 and sealed lot 1 for real (shipped), then lose the day that carried the
+    // inserts of everything else.
+    let after = high_water(&conn);
+    conn.execute("DELETE FROM collection WHERE id = 2", [])
+        .unwrap();
+    conn.execute("DELETE FROM sealed_collection WHERE id = 1", [])
+        .unwrap();
+    redate(&conn, after, "2026-08-14");
+    ship(&world, std::slice::from_ref(&alice), 100);
+    std::fs::remove_dir_all(world.zone_root.join(format!(
+        "tenant/database_id={ALICE}/dataset=holdings/as_of=2026-08-13"
+    )))
+    .unwrap();
+
+    let err =
+        dumpstar_ship::read_back_one(&source, &cfg, &registry, &alice, "2026-08-15T09:00:00Z")
+            .unwrap_err();
+    let v = err
+        .downcast_ref::<dumpstar_ship::VanishedHoldings>()
+        .unwrap_or_else(|| panic!("{err}"));
+    // Card 1 and sealed lot 2 vanished unexplained.
+    assert_eq!(v.per_source.get("collection"), Some(&1), "{v}");
+    assert_eq!(v.per_source.get("sealed_collection"), Some(&1), "{v}");
+}
+
+/// A tenant's first read has no previous one to compare with.
+#[test_id(tr7f1gw)]
+#[test]
+fn a_first_read_is_never_refused() {
+    let world = World::new();
+    let alice = world.tenant("alice", ALICE);
+    add_holdings(&world.collection(ALICE), 2, "2026-08-13");
+    ship(&world, std::slice::from_ref(&alice), 100);
+    let (source, cfg) = (world.zone(), config());
+    assert!(
+        dumpstar_ship::read_back_one(
+            &source,
+            &cfg,
+            &world.registry(),
+            &alice,
+            "2026-08-14T09:00:00Z"
+        )
+        .unwrap()
+        .is_some()
+    );
+}
+
 /// A tenant reads their own partition and nobody else's, which the prefix
 /// gives — and could not read another's anyway, which the key gives.
 #[test_id(tbs8p4n)]

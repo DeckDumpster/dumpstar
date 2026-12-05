@@ -11,10 +11,10 @@ bucket; they share nothing else.
 |---|---|---|
 | prefixes | `raw/`, `lake/` | `tenant/` |
 | keyed by | nothing tenant-shaped, ever | always `database_id` |
-| retention | **indefinite**, deliberately unmanaged | **90 days**, lifecycle-enforced |
+| retention | **indefinite**, deliberately unmanaged | **while the tenant exists**; a purge removes it (no expiry of current objects) |
 | credentials | reach `raw/` + `lake/`, denied `tenant/` | reach `tenant/`, denied the rest |
 | format | Iceberg tables via Nessie | plain partitioned Parquet |
-| deletion | n/a — nothing here is anybody's | a prefix drop |
+| deletion | n/a — nothing here is anybody's | a prefix drop, run by `dumpstar tenant purge` |
 
 The standing rule — *tenant data never enters the lake* — is **restated by
 this, not broken.** That rule was always about the catalog: cross-tenant,
@@ -66,29 +66,43 @@ recover the partition values from the path without a side table.
 
 ---
 
-## 2. Retention is 90 days, and it is a product limit
+## 2. Retention is the tenant's existence
 
 The catalog's indefinite retention is justified by "we may need to rebuild
-any historical price". **No equivalent argument covers holdings.** Two
-consequences follow, and both are wanted:
+any historical price". **No equivalent argument covers holdings**, and an expiry
+that fires on a tenant who still exists is a data-loss bug, not a limit: on
+pokedumpster a live tenant's holdings written on 2026-08-26 expired on
+2026-11-26 and every nightly job valued the collection from a fraction of it
+while reporting success. The ruling (Ryan, 2026-12-05) is *"expiry should not
+apply to non-deleted tenants"*. So:
 
-- **90 days IS the backfill window.** A price correction reaches the last 90
-  days and no further.
-- **A missed deletion has a bounded blast radius.** Anything not explicitly
-  deleted ages out within 90 days regardless — which is what makes 90 days
-  safer than "indefinite, with a delete button".
+- **No lifecycle rule expires a current object under `tenant/`**, at any number
+  of days. A live or detached tenant's holdings and valuations stay in the zone.
+  (Detach keeps them, because reattach makes the tenant live again.)
+- **A purge removes them.** `dumpstar tenant purge <id> --yes` tombstones the
+  tenant's lake key, drops its partition and proves both
+  (`dumpstar-erase`'s `delete`) before it removes the database; when that cannot
+  be proven it exits non-zero, names the step and prints
+  `deploy/erase.sh prod delete --tenant <id> --yes`. See
+  [`DELETION.md`](DELETION.md).
+- **Prior object versions expire.** The `tenant/` rule keeps a
+  noncurrent-version expiry (7 days, as Terraform declares in `infra/lake.tf`),
+  so what a purge's deletes leave behind as noncurrent versions goes with no
+  further hand step.
 
-It is enforced by an S3 lifecycle rule
+The rule is
 ([`policies/tenant-zone/lifecycle.json`](policies/tenant-zone/lifecycle.json)),
-applied and then read back by `setup-tenant-zone.sh`. Not documented —
-*mechanical*. What that read-back may and may not conclude is §4b: "there is no
-rule" and "I could not read the rule" are opposite facts and get different
-exits, because the repair for one is to apply a rule the other already has.
+applied and then read back by `setup-tenant-zone.sh`; Terraform
+(`infra/lake.tf`) is the authority and the two describe the same rules. Not
+documented — *mechanical*. `--check` reports a rule that expires current
+`tenant/` objects as PRESENT BUT WRONG (exit 1). What the read-back may and may
+not conclude is §4b: "there is no rule" and "I could not read the rule" are
+opposite facts and get different exits, because the repair for one is to apply
+a rule the other already has.
 
-Retention is measured on **object age**, not on `as_of`. So a tenant whose
-state is still current has to be re-materialised inside the window or they
-age out of the zone. That is a constraint the shipper inherits, and it is
-stated here because this is what makes it true.
+The shipper's nightly re-materialisation of state that is still current is no
+longer what keeps a tenant from ageing out; it stays until its removal lands
+after the live bucket has lost the expiry.
 
 The shipper meets it itself (sp-60m8yh): before each night's shipment
 `dumpstar-ship run` re-emits, through the outbox, every holding whose newest
@@ -161,7 +175,7 @@ else here. Nothing holds a long-lived key.
 ## 4. Running it
 
 ```bash
-# Apply the 90-day retention, then verify what actually landed.
+# Apply the lifecycle rule (no current-object expiry), then verify what actually landed.
 # --profile names the identity; §4a says which one it has to be, and why it
 # is neither of the two zone credentials.
 bash deploy/setup-tenant-zone.sh --apply --profile dumpstar
@@ -193,7 +207,7 @@ and they are the wrong one *by design*:
 > Both `catalog-credentials.json` and `tenant-credentials.json` **explicitly
 > deny** `s3:PutLifecycleConfiguration`. Retention is not theirs to widen — a
 > zone credential that could rewrite the rule bounding its own blast radius
-> would make the 90-day limit advisory. So the identity that applies retention
+> would make the no-expiry rule advisory. So the identity that applies retention
 > is deliberately a *third* one, and on 2026-08-26 it did not exist on the box:
 > the permission was granted to `role/dumpstar-data`, which is what
 > `AWS_PROFILE=dumpstar` assumes.
@@ -251,9 +265,9 @@ it somewhere unintended is a stop:
 - no bucket configured → names `lake.env`, stops
 - the **Litestream backup bucket** → stops. That bucket holds the only
   irreplaceable data in the system
-- a rule reaching `raw/` or `lake/`, or one with no prefix at all → stops.
+- a rule reaching `raw/` or `lake/`, or an expiring one with no prefix at all → stops.
   A whole-bucket expiry would quietly start deleting the catalog
-- 90 changed to anything else → stops
+- a rule that expires current `tenant/` objects, at any number of days → exit 1, PRESENT BUT WRONG
 
 ---
 

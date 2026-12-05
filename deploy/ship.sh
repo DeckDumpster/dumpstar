@@ -312,7 +312,7 @@ case "$RB_RC" in
     VANISHED="$(printf '%s\n' "$RB_OUT" | sed -n 's/^ *skipped [^:]*: VANISHED //p' | paste -sd'; ' -)"
     echo "ship: VANISHED HOLDINGS — a read-back refused a tenant (${INSTANCE}): ${VANISHED:-see the journal}" >&2
     "${SCRIPT_DIR}/alert.sh" "Dumpstar HOLDINGS VANISHED (${INSTANCE})" \
-        "${VANISHED:-Staged holdings vanished from the zone with no delete event; see the journal.} Repair: dumpstar outbox emit --all --tenant <handle>, then re-run ship." ||
+        "${VANISHED:-Staged holdings vanished from the zone with no delete event; the journal names the tenant and the repair (dumpstar outbox emit --all --tenant HANDLE).} Then re-run ship." ||
         echo "ship: the VANISHED alarm reached nobody (no Pushover channel configured) — the unit still fails, which is the remaining signal" >&2
     ;;
 *)

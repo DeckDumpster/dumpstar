@@ -171,7 +171,7 @@ check "dumpstar:latest names the same image before and after" "$LATEST_BEFORE" "
 log "4. the owner is SIGKILLed after setup returned: the instance is removed"
 K1="${INSTANCE}-k1"
 KILL_INSTANCES+=("$K1")
-bash -c 'bash "$1" "$2" --test >"$3" 2>&1; : >"$3.done"; sleep 600; :' _ \
+bash -c 'bash "$1" "$2" --test >"$3" 2>&1; : >"$3.done"; exec tail -f /dev/null' _ \
 	"$REPO_DIR/deploy/setup.sh" "$K1" "$WORK/k1.log" &
 OWNER=$!
 OWNERS+=("$OWNER")

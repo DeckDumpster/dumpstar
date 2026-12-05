@@ -67,6 +67,13 @@ SEED_VOLUME="dumpstar-seed-data"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# A non-test install happens only on the declared production host (sp-3ti7hb).
+if [ "$TEST" != true ]; then
+    # shellcheck source=deploy/install-host-lib.sh
+    . "$SCRIPT_DIR/install-host-lib.sh"
+    dumpstar_install_host_guard || exit 1
+fi
+
 if ! command -v podman >/dev/null 2>&1; then
     echo "ERROR: podman not found. Install it: sudo apt install podman"
     exit 1

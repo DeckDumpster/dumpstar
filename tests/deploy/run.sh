@@ -60,6 +60,14 @@ log() { printf '\n=== %s ===\n' "$*"; }
 # shellcheck source=deploy/store-lib.sh
 . "${REPO_DIR}/deploy/store-lib.sh"
 
+# Every case below that runs deploy.sh runs it as the production host: stand in for
+# the declared host with a `hostname` stub (sp-3ti7hb); §25 stubs other hosts.
+HOSTBIN="${WORK}/hostbin"
+mkdir -p "$HOSTBIN"
+printf '#!/usr/bin/env bash\necho "${DUMPSTAR_TEST_HOSTNAME:-%s}"\n' \
+	"$(grep -v '^#' "${REPO_DIR}/deploy/prod-host" | tr -d '[:space:]')" > "${HOSTBIN}/hostname"
+chmod +x "${HOSTBIN}/hostname"
+export PATH="${HOSTBIN}:${PATH}"
 ORIG_PATH="$PATH"
 ORIG_TMPDIR="${TMPDIR:-}"
 # Unset first, not captured as-is like PATH/TMPDIR above: this suite asserts
@@ -3290,6 +3298,73 @@ check "…and does not call the rollback failed" "0" "$(grep -c 'ROLLBACK FAILED
 deploy24 "BadKey=1"
 check "a broken rollback target exits non-zero" "1" "$RC24"
 check "…with the ROLLBACK FAILED line" "1" "$(grep -c '^ROLLBACK FAILED: site down' "${WORK}/out24" || true)"
+
+# ---------------------------------------------------------------------------
+# §25 The installers refuse any host but the declared production host (sp-3ti7hb)
+# law-no-product-service-runs-on-the-spira-host. setup.sh without --test and deploy.sh
+# exit non-zero before building or writing anything; --test passes the guard.
+log "§25 install host guard"
+
+H25="${WORK}/home25"
+mkdir -p "$H25"
+refuse25() { # refuse25 <hostname> <cmd...>: output in OUT25, exit in RC25
+	local host="$1"; shift
+	RC25=0
+	OUT25="$(PATH="${WORK}/deploybin:${PATH}" HOME="$H25" DUMPSTAR_TEST_HOSTNAME="$host" \
+		DUMPSTAR_TEST_DEPLOY_PODMAN_LOG="${WORK}/podman25.log" "$@" 2>&1)" || RC25=$?
+}
+DECLARED25="$(grep -v '^#' "${REPO_DIR}/deploy/prod-host" | tr -d '[:space:]')"
+: > "${WORK}/podman25.log"
+
+refuse25 agent-swarm-test bash "${REPO_DIR}/deploy/setup.sh" inst25
+check "setup.sh off the production host exits non-zero" "1" "$RC25"
+check "…naming the host it ran on" "1" "$(grep -c "host 'agent-swarm-test'" <<<"$OUT25" || true)"
+check "…naming the declared host" "1" "$(grep -c "production host is '${DECLARED25}'" <<<"$OUT25" || true)"
+check "…naming the declaration file" "1" "$(grep -c 'deploy/prod-host' <<<"$OUT25" || true)"
+check "…naming the exit" "1" "$(grep -c -- '--test' <<<"$OUT25" || true)"
+check "…building nothing" "0" "$(wc -l < "${WORK}/podman25.log" | tr -d ' ')"
+check "…writing no unit or config dir" "0" "$(find "$H25" -mindepth 1 | wc -l | tr -d ' ')"
+refuse25 agent-swarm-test bash "${REPO_DIR}/deploy/setup.sh" inst25 --init
+check "setup.sh --init off the production host is refused" "1" "$RC25"
+refuse25 agent-swarm-test bash "${REPO_DIR}/deploy/deploy.sh" inst25
+check "deploy.sh off the production host exits non-zero" "1" "$RC25"
+check "…with the same refusal" "1" "$(grep -c "production host is '${DECLARED25}'" <<<"$OUT25" || true)"
+check "…naming the host it ran on" "1" "$(grep -c "host 'agent-swarm-test'" <<<"$OUT25" || true)"
+check "…naming the declaration file" "1" "$(grep -c 'deploy/prod-host' <<<"$OUT25" || true)"
+check "…naming the exit" "1" "$(grep -c -- '--test' <<<"$OUT25" || true)"
+check "…writing nothing" "0" "$(find "$H25" -mindepth 1 | wc -l | tr -d ' ')"
+refuse25 agent-swarm-test bash "${REPO_DIR}/deploy/setup.sh" inst25 --test
+check "setup.sh --test passes the guard" "0" "$(grep -c 'refusing to install' <<<"$OUT25" || true)"
+
+# On the declared host, deploy.sh prod gets past the guard to its first podman call.
+: > "${WORK}/podman25.log"
+refuse25 "$DECLARED25" bash "${REPO_DIR}/deploy/deploy.sh" prod
+check "deploy.sh prod on the production host is not refused" "0" "$(grep -c 'refusing to install' <<<"$OUT25" || true)"
+check "…and proceeds to the build" "1" "$([ -s "${WORK}/podman25.log" ] || grep -q 'setup' <<<"$OUT25" && echo 1 || echo 0)"
+rm -rf "$H25"; mkdir -p "$H25"
+
+# A missing or empty declaration refuses, naming the file: run the real lib from a copy.
+for kind in missing empty; do
+	G25="${WORK}/guard25-${kind}"
+	mkdir -p "$G25"
+	cp "${REPO_DIR}/deploy/install-host-lib.sh" "$G25/"
+	[ "$kind" = empty ] && : > "$G25/prod-host"
+	RC25=0
+	OUT25="$(PATH="${HOSTBIN}:${PATH}" bash -c '. "$1/install-host-lib.sh"; dumpstar_install_host_guard' _ "$G25" 2>&1)" || RC25=$?
+	check "a ${kind} declaration refuses" "1" "$RC25"
+	check "…naming the file" "1" "$(grep -q "${G25}/prod-host" <<<"$OUT25" && echo 1 || echo 0)"
+	# …and the real installers are wired to it: run them from a copy of deploy/ without a declaration.
+	cp -r "${REPO_DIR}/deploy" "$G25/deploy"
+	rm -f "$G25/deploy/prod-host"
+	[ "$kind" = empty ] && : > "$G25/deploy/prod-host"
+	for script in "setup.sh w25" "deploy.sh w25"; do
+		# shellcheck disable=SC2086
+		refuse25 "$DECLARED25" bash "$G25/deploy/${script%% *}" ${script#* }
+		check "${script%% *} with a ${kind} declaration exits non-zero" "1" "$RC25"
+		check "…naming the file" "1" "$(grep -q "${G25}/deploy/prod-host" <<<"$OUT25" && echo 1 || echo 0)"
+	done
+	check "…writing nothing" "0" "$(find "$H25" -mindepth 1 | wc -l | tr -d ' ')"
+done
 
 reset_store
 

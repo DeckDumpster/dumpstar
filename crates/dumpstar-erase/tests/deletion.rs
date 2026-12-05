@@ -707,10 +707,10 @@ fn a_purge_whose_zone_removal_fails_stops_and_names_the_step() {
         "the database is kept so the purge can be repeated"
     );
     assert!(
-        dumpstar_db::tenants::list().unwrap().is_empty()
-            || dumpstar_db::registry::find(&world.registry(), ALICE)
-                .unwrap()
-                .is_some()
+        dumpstar_db::registry::find(&world.registry(), ALICE)
+            .unwrap()
+            .is_some(),
+        "the registry row is kept so the purge can be repeated"
     );
 
     // Repeating it with a working zone finishes.

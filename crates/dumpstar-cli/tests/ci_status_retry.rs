@@ -45,13 +45,14 @@ fn step_script() -> String {
 /// (context, status answered) per request, in arrival order; bodies kept for the shape check.
 type Seen = Arc<Mutex<Vec<(String, u16, String)>>>;
 
-/// Answers each POST with `answer(n)`, n counting from 0 over all requests.
+/// Answers each POST with `answer(n)` (0: never answers), n counting from 0 over all requests.
 fn stand_in(answer: impl Fn(usize) -> u16 + Send + 'static) -> (String, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen: Seen = Arc::default();
     let log = seen.clone();
     std::thread::spawn(move || {
+        let mut held = Vec::new();
         for (n, conn) in listener.incoming().enumerate() {
             let Ok(mut conn) = conn else { continue };
             let mut buf = Vec::new();
@@ -96,6 +97,11 @@ fn stand_in(answer: impl Fn(usize) -> u16 + Send + 'static) -> (String, Seen) {
             log.lock()
                 .unwrap()
                 .push((context, code, format!("{request_line} {body}")));
+            if code == 0 {
+                // No answer: keep the connection open so curl's --max-time is what ends it.
+                held.push(conn);
+                continue;
+            }
             let _ = write!(
                 conn,
                 "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
@@ -150,25 +156,39 @@ fn a_502_on_the_first_post_is_posted_again_and_both_contexts_land() {
 
 #[test_id(tjr3q8a)]
 #[test]
-fn a_403_is_not_retried_and_fails_the_step() {
-    let r = run(|_| 403);
-    assert_ne!(r.code, Some(0));
-    assert_eq!(
-        r.seen.iter().filter(|(c, ..)| c == "gate").count(),
-        1,
-        "{:?}",
-        r.seen
-    );
+fn a_non_transient_error_is_not_retried_and_fails_the_step() {
+    for status in [403u16, 422, 501] {
+        let r = run(move |_| status);
+        assert_ne!(r.code, Some(0), "{status}");
+        assert_eq!(
+            r.seen.iter().filter(|(c, ..)| c == "gate").count(),
+            1,
+            "{status}: {:?}",
+            r.seen
+        );
+    }
 }
 
-#[test_id(t6nej9s)]
+#[test_id(tan6k3g)]
+#[test]
+fn a_post_that_times_out_is_posted_again() {
+    let r = run(|n| if n == 0 { 0 } else { 201 });
+    assert_eq!(r.code, Some(0), "{:?}", r.seen);
+    assert_eq!(successes(&r, "gate"), 1);
+    assert_eq!(successes(&r, "test"), 1);
+    assert!(r.took < Duration::from_secs(30), "took {:?}", r.took);
+}
+
+#[test_id(t0nok6i)]
 #[test]
 fn a_503_on_every_post_fails_the_step_after_a_bounded_number_of_attempts() {
     let r = run(|_| 503);
     assert_ne!(r.code, Some(0));
     assert!(r.took < Duration::from_secs(30), "took {:?}", r.took);
-    let gate = r.seen.iter().filter(|(c, ..)| c == "gate").count();
-    assert!((2..=5).contains(&gate), "gate attempts: {gate}");
+    for context in ["gate", "test"] {
+        let n = r.seen.iter().filter(|(c, ..)| c == context).count();
+        assert_eq!(n, 3, "{context} attempts: {:?}", r.seen);
+    }
 }
 
 #[test_id(tu1dykj)]

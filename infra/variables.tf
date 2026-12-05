@@ -14,12 +14,6 @@ variable "permissions_boundary_arn" {
   default     = "arn:aws:iam::189923011121:policy/terraform-deploy-boundary"
 }
 
-variable "tenant_zone_days" {
-  type        = number
-  description = "Days an object under tenant/ is kept (deploy/TENANT_ZONE.md §2: 90)."
-  default     = 90
-}
-
 variable "backup_noncurrent_days" {
   type        = number
   description = "Days a superseded or deleted backup version is kept before it expires."

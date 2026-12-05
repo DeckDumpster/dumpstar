@@ -141,7 +141,10 @@ Hard deletion is that second command, and three things about it are on purpose:
   ```
   Error: conflict: user "collection" is still active — `dumpstar tenant detach collection` first
   ```
-- It removes the file, its WAL sidecars, and Litestream's local state directory
+- It first removes the tenant's tenant-zone data and tombstones its lake key
+  (proven the way `dumpstar-erase delete` proves it; if that cannot be proven it
+  stops, names the step and leaves the database for a repeat). Then it removes
+  the file, its WAL sidecars, and Litestream's local state directory
   for it. The **S3 replica outlives it** until retention expires (6 months;
   `deploy/RESTORE.md`), so a purge is recoverable for that window and permanent
   after it.
@@ -850,12 +853,12 @@ Cloudflare Access (Ryan), then purge the database if they want hard deletion:
 ```bash
 dumpstar tenant detach <handle> --yes
 # Ryan: remove from Cloudflare Access policy
-dumpstar tenant purge <database-id> --yes   # irreversible; keeps S3 until retention expires
+dumpstar tenant purge <database-id> --yes   # irreversible; removes the tenant's zone data and tombstones its lake key
 ```
 
 `detach` releases the handle for reuse but keeps the database and its S3
-replica; `purge` drops the local database. S3 objects age out under the 90-day
-lifecycle rule. See `deploy/DELETION.md` for the full tenant-zone erasure.
+replica; `purge` first removes the tenant's zone data and tombstones its lake key (proven, or it stops and names
+the step), then drops the local database; the zone's prior object versions expire under the noncurrent-version rule. See `deploy/DELETION.md` for the full tenant-zone erasure.
 
 ---
 

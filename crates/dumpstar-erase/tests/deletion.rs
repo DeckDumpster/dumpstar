@@ -601,3 +601,157 @@ fn a_tenant_who_never_shipped_is_still_deleted_and_still_proven() {
     assert_eq!(done.dropped.count(), 0);
     assert!(done.verdict.proven());
 }
+
+// ── the purge path (sp-tywxna) ─────────────────────────────────────────────
+
+/// A zone whose listing works and whose deletes are refused, as when the tenant
+/// profile may read the partition and not remove from it.
+struct RefusesDeletes<'a>(&'a DirStore);
+
+impl ObjectPurge for RefusesDeletes<'_> {
+    fn list(&self, key_prefix: &str) -> dumpster_kit_lake::Result<Vec<String>> {
+        ObjectPurge::list(self.0, key_prefix)
+    }
+    fn delete(&self, key: &str) -> dumpster_kit_lake::Result<()> {
+        Err(dumpster_kit_lake::LakeError::S3(format!(
+            "AccessDenied deleting {key}"
+        )))
+    }
+    fn describe(&self) -> String {
+        "a zone that refuses deletes".to_string()
+    }
+}
+
+/// Purging a shipped, detached tenant leaves its partition without a current
+/// object and its lake key tombstoned, and removes the database.
+#[test_id(tuzkam0)]
+#[test]
+fn purging_a_shipped_tenant_empties_its_partition_and_tombstones_its_key() {
+    let world = World::new();
+    let alice = world.tenant("alice", ALICE);
+    let bob = world.tenant("bob", BOB);
+    world.add_holdings(&alice, 3);
+    world.add_holdings(&bob, 2);
+    world.ship();
+    world.seal_a_valuation(ALICE);
+    let prefix = dumpster_kit_lake::tenant_prefix(ALICE).unwrap();
+    assert!(
+        !world.keys_under(&prefix).is_empty(),
+        "shipped before purge"
+    );
+
+    dumpstar_db::tenants::detach("alice").unwrap();
+    let purged = dumpstar_erase::purge_tenant(
+        &dumpstar_ship::key_env(),
+        &world.zone,
+        &world.config,
+        &world.registry(),
+        ALICE,
+    )
+    .unwrap();
+
+    assert_eq!(purged.user.database_id, ALICE);
+    assert_eq!(
+        purged.zone_objects_removed, 2,
+        "holdings part and valuations"
+    );
+    assert!(
+        world.keys_under(&prefix).is_empty(),
+        "no current object left"
+    );
+    let row = dumpster_kit_keys::state::find(&world.registry(), ALICE)
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.state, dumpster_kit_keys::KeyState::Tombstoned);
+    assert!(!alice.path.exists(), "the database went too");
+    // Bob is untouched.
+    assert!(
+        !world
+            .keys_under(&dumpster_kit_lake::tenant_prefix(BOB).unwrap())
+            .is_empty()
+    );
+}
+
+/// A zone removal that cannot be completed stops the purge, names the step and
+/// the finishing command, and leaves the database in place to purge again.
+#[test_id(tlmp03i)]
+#[test]
+fn a_purge_whose_zone_removal_fails_stops_and_names_the_step() {
+    let world = World::new();
+    let alice = world.tenant("alice", ALICE);
+    world.add_holdings(&alice, 3);
+    world.ship();
+    dumpstar_db::tenants::detach("alice").unwrap();
+
+    let err = dumpstar_erase::purge_tenant(
+        &dumpstar_ship::key_env(),
+        &RefusesDeletes(&world.zone),
+        &world.config,
+        &world.registry(),
+        ALICE,
+    )
+    .unwrap_err();
+
+    let text = format!("{err:#}");
+    assert!(text.contains("UNFINISHED"), "{text}");
+    assert!(
+        text.contains("tombstone the key and drop the partition"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("erase.sh prod delete --tenant {ALICE} --yes")),
+        "{text}"
+    );
+    assert!(
+        alice.path.exists(),
+        "the database is kept so the purge can be repeated"
+    );
+    assert!(
+        dumpstar_db::tenants::list().unwrap().is_empty()
+            || dumpstar_db::registry::find(&world.registry(), ALICE)
+                .unwrap()
+                .is_some()
+    );
+
+    // Repeating it with a working zone finishes.
+    dumpstar_erase::purge_tenant(
+        &dumpstar_ship::key_env(),
+        &world.zone,
+        &world.config,
+        &world.registry(),
+        ALICE,
+    )
+    .unwrap();
+    assert!(!alice.path.exists());
+}
+
+/// A live tenant is refused before any of its zone data is touched.
+#[test_id(tni1t2b)]
+#[test]
+fn purging_a_live_tenant_touches_nothing_in_the_zone() {
+    let world = World::new();
+    let alice = world.tenant("alice", ALICE);
+    world.add_holdings(&alice, 3);
+    world.ship();
+    let prefix = dumpster_kit_lake::tenant_prefix(ALICE).unwrap();
+    let before = world.keys_under(&prefix);
+
+    let err = dumpstar_erase::purge_tenant(
+        &dumpstar_ship::key_env(),
+        &world.zone,
+        &world.config,
+        &world.registry(),
+        ALICE,
+    )
+    .unwrap_err();
+
+    assert!(format!("{err:#}").contains("still active"), "{err:#}");
+    assert_eq!(world.keys_under(&prefix), before);
+    assert_eq!(
+        dumpster_kit_keys::state::find(&world.registry(), ALICE)
+            .unwrap()
+            .unwrap()
+            .state,
+        dumpster_kit_keys::KeyState::Active
+    );
+}

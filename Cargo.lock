@@ -1197,6 +1197,7 @@ dependencies = [
  "dumpstar-core",
  "dumpstar-db",
  "dumpstar-derive",
+ "dumpstar-erase",
  "dumpstar-ingest",
  "dumpstar-server",
  "dumpstar-swu",

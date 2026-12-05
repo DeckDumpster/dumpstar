@@ -431,7 +431,9 @@ dumpstar_units_enable_timers() {
 # Quadlet with a random host port and take prod off 8090 — an outage caused by
 # shipping a unit-file fix.
 dumpstar_units_install() {
-    local _alert_sed=()
+    local _alert_sed=() _boot_sed=()
+    # A test instance is never started at boot (sp-gjsvqd).
+    [ "${DUMPSTAR_UNITS_TEST:-}" = 1 ] && _boot_sed=(-e '/^WantedBy=default.target$/d')
     dumpstar_units_alerting "$1" || _alert_sed=(-e '/^OnFailure=/d')
     local instance="$1" port="${2:-0}"
     local repo_dir quadlet_dir systemd_user_dir service_name
@@ -473,7 +475,7 @@ dumpstar_units_install() {
     _dumpstar_units_render "${quadlet_dir}/${service_name}.container" stamp \
         "$repo_dir/deploy/dumpstar.container" \
         "${render_args[@]}" \
-        "${_alert_sed[@]}"
+        "${_alert_sed[@]}" "${_boot_sed[@]}"
 
     # --- The host-wide units ------------------------------------------------
     # One copy of each on the box, shared by every instance. Written only by an
@@ -494,7 +496,7 @@ dumpstar_units_install() {
         "$repo_dir/deploy/dumpstar-litestream.container" \
         "${render_args[@]}" \
         -e "s|{{REPO_DIR}}|${repo_dir}|g" \
-        "${_alert_sed[@]}"
+        "${_alert_sed[@]}" "${_boot_sed[@]}"
 }
 
 # dumpstar_units_report — say what the last install actually changed.

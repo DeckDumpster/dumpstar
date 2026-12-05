@@ -105,13 +105,14 @@ fi
 # Before anything is created, so an owner killed at any later point still has
 # its instance removed. The scripts are copied away from the checkout first.
 if [ "$TEST" = true ]; then
+    command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 not found (the test reaper waits on its owner with a pidfd)"; exit 1; }
     REAPER_UNIT="dumpstar-test-reaper-${INSTANCE}"
     REAPER_SNAP="${XDG_RUNTIME_DIR}/${REAPER_UNIT}"
     systemctl --user stop "${REAPER_UNIT}.service" 2>/dev/null || true
     systemctl --user reset-failed "${REAPER_UNIT}.service" 2>/dev/null || true
     rm -rf "$REAPER_SNAP"
     mkdir -p "$REAPER_SNAP/deploy" "$REAPER_SNAP/tests/lib"
-    cp "$SCRIPT_DIR/test-reaper.sh" "$SCRIPT_DIR/teardown.sh" "$SCRIPT_DIR/store-lib.sh" "$REAPER_SNAP/deploy/"
+    cp "$SCRIPT_DIR/test-reaper.sh" "$SCRIPT_DIR/teardown.sh" "$SCRIPT_DIR/store-lib.sh" "$SCRIPT_DIR/pid-wait.py" "$REAPER_SNAP/deploy/"
     cp "$REPO_DIR/tests/lib/access.sh" "$REAPER_SNAP/tests/lib/"
     systemd-run --user --quiet --unit "$REAPER_UNIT" \
         ${DUMPSTAR_STORE_ROOT:+--setenv=DUMPSTAR_STORE_ROOT="$DUMPSTAR_STORE_ROOT"} \

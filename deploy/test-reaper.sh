@@ -7,7 +7,7 @@
 #   bash test-reaper.sh <instance> <owner-pid> <setup-pid>
 #
 # Waits for <owner-pid> to end however it ends (exit, failure, SIGKILL: a
-# transient unit does not depend on the owner's EXIT trap), stops a setup.sh
+# transient unit does not depend on the owner's EXIT trap; woken by a pidfd), stops a setup.sh
 # still running (<setup-pid>) so it cannot recreate what is removed, then runs
 # `teardown.sh <instance> --purge` and deletes its own private copy.
 # An instance an explicit teardown already removed is not an error.
@@ -19,20 +19,15 @@ SETUP="${3:?setup pid}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SNAP="$(dirname "$HERE")"
 
-# Alive and not a zombie: a killed owner its parent has not yet reaped still
-# answers kill -0.
-alive() {
-    local state
-    state="$(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "/proc/$1/status" 2>/dev/null)"
-    [ -n "$state" ] && [ "$state" != Z ]
-}
+# The kernel wakes pid-wait.py when the process ends (a pidfd), so nothing here
+# checks on a clock.
+python3 -I "$HERE/pid-wait.py" "$OWNER"
 
-while alive "$OWNER"; do sleep 1; done
-
-if alive "$SETUP"; then
+# A setup.sh still running is told to stop, then killed if it has not within 10 s.
+if ! python3 -I "$HERE/pid-wait.py" "$SETUP" 0; then
     kill -TERM "$SETUP" 2>/dev/null || true
-    for _ in $(seq 1 100); do alive "$SETUP" || break; sleep 0.1; done
-    kill -KILL "$SETUP" 2>/dev/null || true
+    python3 -I "$HERE/pid-wait.py" "$SETUP" 10 || kill -KILL "$SETUP" 2>/dev/null || true
+    python3 -I "$HERE/pid-wait.py" "$SETUP"
 fi
 
 DUMPSTAR_TEST_REAPER=1 bash "$HERE/teardown.sh" "$INSTANCE" --purge || true

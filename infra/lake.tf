@@ -1,5 +1,5 @@
 # The lake bucket (deploy/LAKE.md): raw/ and lake/ are the catalog zone, kept indefinitely;
-# tenant/ is the tenant zone, 90 days (deploy/TENANT_ZONE.md). Everything here is
+# tenant/ is the tenant zone: no expiry of current objects, noncurrent versions expire (deploy/TENANT_ZONE.md). Everything here is
 # reproducible from upstream, which is why it is a different bucket from the backups.
 data "aws_caller_identity" "current" {}
 

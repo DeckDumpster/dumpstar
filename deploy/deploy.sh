@@ -30,6 +30,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 QUADLET_FILE="$HOME/.config/containers/systemd/${SERVICE_NAME}.container"
 
+# Only the declared production host deploys (sp-3ti7hb), before anything is touched.
+# shellcheck source=deploy/install-host-lib.sh
+. "$SCRIPT_DIR/install-host-lib.sh"
+dumpstar_install_host_guard || exit 1
+
 # Rebuild into the store the instance already lives in (pd-fite). Prod's unit
 # carries no store flags, so prod keeps using Podman's default store.
 # shellcheck source=deploy/store-lib.sh

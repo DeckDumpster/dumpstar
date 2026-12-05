@@ -104,6 +104,19 @@ pub struct Refreshed {
     pub events: Result<usize, String>,
 }
 
+impl Refreshed {
+    /// The line the night's output carries for this tenant.
+    pub fn line(&self) -> String {
+        match &self.events {
+            Ok(n) => format!(
+                "    refresh {}: {n} holding(s) re-emitted (older than {REFRESH_AGE_DAYS} days)",
+                self.handle
+            ),
+            Err(why) => format!("    refresh {}: FAILED — {why}", self.handle),
+        }
+    }
+}
+
 /// Re-emit, for each tenant, every holding whose newest event is older than
 /// [`REFRESH_AGE_DAYS`] as of `now`. The events are ordinary outbox rows, so the shipment that
 /// follows carries them into the zone that same night.

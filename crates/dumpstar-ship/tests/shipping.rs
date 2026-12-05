@@ -1616,6 +1616,17 @@ fn a_holding_touched_within_sixty_days_and_a_deleted_one_are_not_re_emitted() {
         "no removal and no recently-touched holding"
     );
 
-    // The refresh is itself a write: the next night finds nothing stale.
+    // The refresh is itself a write: the next night finds nothing stale, and a quiet night
+    // leaves no ledger row.
+    let ledger = count(&conn, "ownership_emit_log");
     assert_eq!(nightly(&world, 101), 0);
+    assert_eq!(count(&conn, "ownership_emit_log"), ledger);
+
+    // The night's output line, as the control run looks for it.
+    let tenants = dumpstar_db::tenants::list().unwrap();
+    let line = dumpstar_ship::refresh_all(&tenants, night(200))[0].line();
+    assert_eq!(
+        line.trim(),
+        "refresh alice: 3 holding(s) re-emitted (older than 60 days)"
+    );
 }

@@ -202,23 +202,29 @@ fn do_run(a: &RunArgs) -> anyhow::Result<i32> {
     let refreshed = if a.no_refresh {
         vec![]
     } else {
-        dumpstar_ship::refresh_all(&tenants, chrono::Utc::now())
+        // Only tenants the shipper will ship: a revoked or unkeyed one is skipped by it, and
+        // its outbox is not written to here.
+        let shippable: Vec<_> = tenants
+            .iter()
+            .filter(|t| {
+                dumpster_kit_keys::tenant_key(
+                    &dumpstar_ship::key_env(),
+                    &registry,
+                    &t.user.database_id,
+                )
+                .is_ok()
+            })
+            .cloned()
+            .collect();
+        dumpstar_ship::refresh_all(&shippable, chrono::Utc::now())
     };
     for r in refreshed {
         match r.events {
-            Ok(n) => println!(
-                "    refresh {} ({}): {n} holding(s) re-emitted (older than {} days)",
-                r.handle,
-                r.database_id,
-                dumpstar_ship::REFRESH_AGE_DAYS
-            ),
+            Ok(_) => println!("{}", r.line()),
             // Named and skipped: the shipment still runs, and a holding has 30 more nights.
-            Err(why) => {
+            Err(_) => {
                 refresh_failed = true;
-                eprintln!(
-                    "    refresh {} ({}): FAILED — {why}",
-                    r.handle, r.database_id
-                );
+                eprintln!("{}", r.line());
             }
         }
     }

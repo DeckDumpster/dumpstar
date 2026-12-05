@@ -69,6 +69,9 @@ APP_PORT="$(free_port)"
 log "setup: a --test instance on loopback port ${APP_PORT}"
 bash "$REPO_DIR/deploy/teardown.sh" "$INSTANCE" --purge >/dev/null 2>&1 || true
 bash "$REPO_DIR/deploy/setup.sh" "$INSTANCE" "$APP_PORT" --test
+QUADLET_DIR="${HOME}/.config/containers/systemd"
+check "the --test units are not wanted by default.target (never started at boot)" 0 \
+	"$(cat "$QUADLET_DIR/${SERVICE}.container" "$QUADLET_DIR/dumpstar-litestream-${INSTANCE}.container" | grep -c '^WantedBy=default.target' || true)"
 
 # setup.sh ran as this script's child, so its test issuer must be tied to this
 # script: anchored to setup.sh itself it would already be gone (sp-utsdtw).
@@ -123,6 +126,74 @@ rc=1
 retry() { bash "$REPO_DIR/deploy/heartbeat.sh" "$INSTANCE" >/dev/null 2>&1; }
 wait_until 90 1 retry && rc=0 || true
 check "serving check passes again once the unit restarts the container" 0 "$rc"
+
+# A --test instance lasts as long as the run that owns it (sp-gjsvqd): the owner
+# is SIGKILLed, so no EXIT trap runs, and the instance must still go. Both cases
+# reuse the image this instance holds, so neither builds one.
+export DUMPSTAR_PREBUILT_IMAGE="${DUMPSTAR_PREBUILT_IMAGE:-localhost/dumpstar:${INSTANCE}}"
+
+leftovers() { # leftovers <instance> — what of it is still on the host, empty when none
+	local i="$1" out=""
+	compgen -G "${QUADLET_DIR}/dumpstar-${i}*.container" >/dev/null && out+=" quadlet"
+	podman container exists "systemd-dumpstar-${i}" 2>/dev/null && out+=" container"
+	podman volume exists "dumpstar-${i}-data" 2>/dev/null && out+=" volume"
+	podman image exists "dumpstar:${i}" 2>/dev/null && out+=" image"
+	[ -e "${HOME}/.config/dumpstar/${i}" ] && out+=" configdir"
+	echo "${out# }"
+}
+gone() { [ -z "$(leftovers "$1")" ]; }
+
+OWNERS=()
+# shellcheck disable=SC2329  # invoked via trap
+reap_owners() {
+	local p
+	for p in "${OWNERS[@]}"; do pkill -KILL -P "$p" 2>/dev/null || true; kill -KILL "$p" 2>/dev/null || true; done
+	for p in "${KILL_INSTANCES[@]}"; do bash "$REPO_DIR/deploy/teardown.sh" "$p" --purge >/dev/null 2>&1 || true; done
+}
+KILL_INSTANCES=()
+trap 'reap_owners; cleanup' EXIT
+
+log "3b. a --test setup does not move dumpstar:latest"
+# A --test setup of an image whose ID differs from whatever latest names: were
+# latest moved, its ID would change. The sentinel is the suite's own image plus
+# a label, so it builds in a moment and still runs the seeding container.
+latest_id() { podman image inspect -f '{{.Id}}' dumpstar:latest 2>/dev/null || echo none; }
+K0="${INSTANCE}-k0"
+SENTINEL="localhost/dumpstar-sentinel:${INSTANCE}"
+printf 'FROM %s\nLABEL sentinel=%s\n' "${DUMPSTAR_PREBUILT_IMAGE:-localhost/dumpstar:${INSTANCE}}" "$INSTANCE" \
+	| podman build -q -t "$SENTINEL" - >/dev/null
+LATEST_BEFORE="$(latest_id)"
+DUMPSTAR_PREBUILT_IMAGE="$SENTINEL" bash "$REPO_DIR/deploy/setup.sh" "$K0" --test >/dev/null
+bash "$REPO_DIR/deploy/teardown.sh" "$K0" --purge >/dev/null 2>&1 || true
+podman rmi "$SENTINEL" >/dev/null 2>&1 || true
+check "dumpstar:latest names the same image before and after" "$LATEST_BEFORE" "$(latest_id)"
+
+log "4. the owner is SIGKILLed after setup returned: the instance is removed"
+K1="${INSTANCE}-k1"
+KILL_INSTANCES+=("$K1")
+bash -c 'bash "$1" "$2" --test >"$3" 2>&1; : >"$3.done"; sleep 600; :' _ \
+	"$REPO_DIR/deploy/setup.sh" "$K1" "$WORK/k1.log" &
+OWNER=$!
+OWNERS+=("$OWNER")
+wait_until 300 0.25 test -e "$WORK/k1.log.done" || true
+check "setup returned and the instance exists while its owner lives" yes \
+	"$([ -e "${QUADLET_DIR}/dumpstar-${K1}.container" ] && [ -n "$(leftovers "$K1")" ] && echo yes || echo no)"
+kill -KILL "$OWNER"
+pkill -KILL -P "$OWNER" 2>/dev/null || true
+wait_until 120 0.5 gone "$K1" || true
+check "nothing of the instance is left once its owner is killed" "" "$(leftovers "$K1")"
+
+log "5. the owner is SIGKILLed while setup is still running: the instance is removed"
+K2="${INSTANCE}-k2"
+KILL_INSTANCES+=("$K2")
+bash -c 'bash "$1" "$2" --test >"$3" 2>&1; : >"$3.done"; :' _ \
+	"$REPO_DIR/deploy/setup.sh" "$K2" "$WORK/k2.log" &
+OWNER=$!
+OWNERS+=("$OWNER")
+wait_until 300 0.05 test -e "${QUADLET_DIR}/dumpstar-${K2}.container" || true
+kill -KILL "$OWNER"
+wait_until 120 0.5 gone "$K2" || true
+check "nothing of the instance is left once its owner is killed mid-setup" "" "$(leftovers "$K2")"
 
 printf '\n=== %d passed, %d failed ===\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -49,7 +49,7 @@
 # event's own timestamp, so there is nothing for a scheduler to choose and no
 # clock for it to lend. See crates/dumpstar-ship/src/lib.rs, decision 1.
 #
-# ── EXIT STATUS IS THE JOB'S, UNCHANGED — AND THERE ARE FOUR ────────────────
+# ── EXIT STATUS IS THE JOB'S, UNCHANGED — AND THERE ARE FIVE ────────────────
 #   0  every registered tenant shipped, and every one read back
 #   2  the run COMPLETED, some tenants were skipped (absent or locked database,
 #      or one whose key nobody has registered). A normal partial night: warned
@@ -58,15 +58,19 @@
 #      The offline copy is incomplete and nothing else in the system would ever
 #      notice. This pages, with its own message, because the journal tail
 #      OnFailure= sends does not say which tenant or which range.
+#   4  (read-back only, sp-5lkx6y) HOLDINGS VANISHED — a tenant's staged holdings
+#      are gone from the zone with no delete event shipped since. Refused and paged,
+#      with the repair named; the tenant keeps the previous staged tables and every
+#      other tenant is still read.
 #   1  the run never started, or shipped nobody at all, or read nobody back.
 #
 # 3 is a separate status rather than folded into 1 because the two need
 # different first sentences at 3am: "nothing shipped" is an outage, "something
 # was lost" is a data-integrity fact that survives the outage being fixed.
 #
-# TWO halves now report into those four numbers, and the precedence is
-# 3 > 1 > 2 > 0 — worst thing that happened wins, and a GAP outranks even a
-# failed read-back because it is the only one of the four that no later run can
+# TWO halves now report into those five numbers, and the precedence is
+# 3 > 4 > 1 > 2 > 0 — worst thing that happened wins, and a GAP outranks even a
+# failed read-back because it is the only one of the five that no later run can
 # repair. A read-back that skipped some tenants and a shipment that skipped
 # some tenants are the same 2. The journal always names both halves, so a
 # single number never has to carry both stories.
@@ -239,7 +243,7 @@ case "$RC" in
     # OnFailure= on the unit pushes the journal tail for this one; a second
     # push from here would say less and arrive twice.
     echo "ship: FAILED — nothing shipped (${INSTANCE})" >&2
-    # Anything that is not one of the job's own four numbers is podman's, not
+    # Anything that is not one of the job's own five numbers is podman's, not
     # the job's — 125 for a container that never started, 127 for a missing
     # entrypoint. It is a failed run, and normalising it here is what keeps the
     # precedence below arithmetic over exactly {0,2,3,1}.
@@ -300,20 +304,31 @@ case "$RB_RC" in
         "Skipped: ${RB_SKIPPED:-unknown}. Those tenants get no value snapshot tonight; see journalctl --user -u dumpstar-ship@${INSTANCE}.service" ||
         echo "ship: the READ BACK PARTIAL warning reached nobody (no Pushover channel configured) — the run itself is unaffected" >&2
     ;;
+4)
+    # sp-5lkx6y. Holdings the previous read staged are gone from the zone and no
+    # delete event accounts for them (the zone lost parts). The tenant was REFUSED
+    # and keeps the previous staged tables, so tonight's valuation does not see a
+    # shrunken collection. Pages, with its own message and the repair named.
+    VANISHED="$(printf '%s\n' "$RB_OUT" | sed -n 's/^ *skipped [^:]*: VANISHED //p' | paste -sd'; ' -)"
+    echo "ship: VANISHED HOLDINGS — a read-back refused a tenant (${INSTANCE}): ${VANISHED:-see the journal}" >&2
+    "${SCRIPT_DIR}/alert.sh" "Dumpstar HOLDINGS VANISHED (${INSTANCE})" \
+        "${VANISHED:-Staged holdings vanished from the zone with no delete event; the journal names the tenant and the repair (dumpstar outbox emit --all --tenant HANDLE).} Then re-run ship." ||
+        echo "ship: the VANISHED alarm reached nobody (no Pushover channel configured) — the unit still fails, which is the remaining signal" >&2
+    ;;
 *)
     # Not silent even though OnFailure= pages: this one says WHICH half, and
     # "the shipment worked and the read-back did not" is the whole diagnosis.
     echo "ship: READ BACK FAILED — the zone reached nobody's zone_holdings, so tonight's valuation will skip everyone (${INSTANCE})" >&2
-    # As above: the read-back has three numbers, and podman's are not among
+    # As above: the read-back has four numbers, and podman's are not among
     # them.
     RB_RC=1
     ;;
 esac
 
-# 3 > 1 > 2 > 0. A gap is the only one no later run can repair, so it is the
+# 3 > 4 > 1 > 2 > 0. A gap is the only one no later run can repair, so it is the
 # one the unit is told about even when the read-back also went wrong; the
 # journal above has already named both halves either way.
-for CANDIDATE in 3 1 2; do
+for CANDIDATE in 3 4 1 2; do
     case "${RC}:${RB_RC}" in
     "${CANDIDATE}:"* | *":${CANDIDATE}") exit "$CANDIDATE" ;;
     esac

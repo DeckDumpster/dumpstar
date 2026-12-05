@@ -8,13 +8,6 @@
       },
       "NoncurrentVersionExpiration": {
         "NoncurrentDays": 7
-      }
-    },
-    {
-      "ID": "abort-incomplete-multipart",
-      "Status": "Enabled",
-      "Filter": {
-        "Prefix": ""
       },
       "AbortIncompleteMultipartUpload": {
         "DaysAfterInitiation": 7

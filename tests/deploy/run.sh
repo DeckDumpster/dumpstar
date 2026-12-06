@@ -2432,7 +2432,7 @@ log "15. ABSENT, FORBIDDEN and WRONG are three answers, not one (pd-2hnp)"
 # setup-tenant-zone.sh --check printed one sentence — "no lifecycle
 # configuration" — for a genuinely absent rule AND for an AccessDenied. "There
 # is no retention rule" and "I am not allowed to look" are opposite facts, and
-# the subject here is a rule whose job is DELETING TENANT DATA AFTER 90 DAYS.
+# the subject here is a rule that must NEVER expire a live tenant's data.
 #
 # The direction that hurts is the inverse of the one it was found in: once the
 # rule IS applied, an operator whose credentials cannot read it is told the rule
@@ -2480,9 +2480,9 @@ case "$args" in
 		exit 254
 		;;
 	wrongdays) echo '{"Rules":[{"ID":"too-long","Status":"Enabled","Filter":{"Prefix":"tenant/"},"Expiration":{"Days":365}}]}' ;;
-	reachescatalog) echo '{"Rules":[{"ID":"tenant","Status":"Enabled","Filter":{"Prefix":"tenant/"},"Expiration":{"Days":90}},{"ID":"tidy-raw","Status":"Enabled","Filter":{"Prefix":"raw/"},"Expiration":{"Days":30}}]}' ;;
+	reachescatalog) echo '{"Rules":[{"ID":"tenant","Status":"Enabled","Filter":{"Prefix":"tenant/"},"NoncurrentVersionExpiration":{"NoncurrentDays":7}},{"ID":"tidy-raw","Status":"Enabled","Filter":{"Prefix":"raw/"},"Expiration":{"Days":30}}]}' ;;
 	notenant) echo '{"Rules":[{"ID":"scratch","Status":"Enabled","Filter":{"Prefix":"scratch/"},"Expiration":{"Days":7}}]}' ;;
-	correct) echo '{"Rules":[{"ID":"dumpstar-tenant-zone-90-day-expiry","Status":"Enabled","Filter":{"Prefix":"tenant/"},"Expiration":{"Days":90}}]}' ;;
+	correct) echo '{"Rules":[{"ID":"tenant-zone-retention","Status":"Enabled","Filter":{"Prefix":"tenant/"},"NoncurrentVersionExpiration":{"NoncurrentDays":7},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}' ;;
 	esac
 	;;
 esac
@@ -2560,7 +2560,7 @@ check "…and never renders the ABSENT verdict" "0" \
 
 # PRESENT BUT WRONG keeps exit 1 — both shapes of it.
 TZ_DAYS="$(tz_check wrongdays)"
-check "365 days on tenant/ -> exit 1" "1" \
+check "any expiry of current tenant/ objects (365 days) -> exit 1" "1" \
 	"$(printf '%s' "$TZ_DAYS" | grep -c 'RC=1$' || true)"
 TZ_CAT="$(tz_check reachescatalog)"
 check "a second rule reaching raw/ -> exit 1" "1" \

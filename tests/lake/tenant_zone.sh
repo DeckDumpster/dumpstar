@@ -41,7 +41,7 @@
 #     that MinIO really denies, which must come back 4. "There is no retention
 #     rule" and "I am not allowed to look" are opposite facts, and this script
 #     printed one sentence for both — on a check whose subject is a rule that
-#     deletes tenant data after 90 days, that is worse than no check, because
+#     deletes live tenant data, that is worse than no check, because
 #     it is trusted. A whole-bucket expiry would silently start deleting
 #     `raw/`, whose retention is INDEFINITE by decision.
 #   * §7 asserts the zone is still EMPTY of tenant data. This item builds the
@@ -209,11 +209,11 @@ echo "    bucket ${BUCKET}: catalog zone seeded under raw/ and lake/"
 echo "==> §1  Retention applied by the real deploy/setup-tenant-zone.sh"
 zone_script --apply >"${WORK}/apply.log" 2>&1 ||
 	die "setup-tenant-zone.sh --apply failed: $(cat "${WORK}/apply.log")"
-grep -q "expires after 90 days" "${WORK}/apply.log" ||
-	die "--apply did not report the 90-day rule: $(cat "${WORK}/apply.log")"
+grep -q "no rule expires current objects" "${WORK}/apply.log" ||
+	die "--apply did not report the no-expiry rule: $(cat "${WORK}/apply.log")"
 zone_script --check >/dev/null 2>&1 ||
 	die "--check disagreed with the rule --apply had just written"
-echo "    ok   tenant/ expires after 90 days, and the script verified its own write"
+echo "    ok   tenant/ has no current-object expiry, and the script verified its own write"
 
 echo "==> §1b The script refuses rather than guessing a bucket"
 # Cheap, hermetic, and the refusal that matters most: this script's output is a
@@ -283,13 +283,16 @@ expect_check_rc() { # expect_check_rc <want-rc> <phrase> <what>
 put_lifecycle '{"Rules":[{"ID":"whole-bucket","Status":"Enabled","Filter":{"Prefix":""},"Expiration":{"Days":90}}]}'
 expect_check_rc 1 "spans the whole bucket" "a whole-bucket rule (it would expire the catalog)"
 
-# (b) The right prefix, the wrong window. 90 days IS the backfill window.
+# (b) The right prefix, an expiry of current objects, at any number of days:
+#     a tenant that exists keeps its zone data (the old 90-day rule, and others).
+put_lifecycle '{"Rules":[{"ID":"old-ninety","Status":"Enabled","Filter":{"Prefix":"tenant/"},"Expiration":{"Days":90}}]}'
+expect_check_rc 1 "expires current objects" "a 90-day expiry on tenant/"
 put_lifecycle '{"Rules":[{"ID":"too-long","Status":"Enabled","Filter":{"Prefix":"tenant/"},"Expiration":{"Days":365}}]}'
-expect_check_rc 1 "not 90" "365-day retention on tenant/"
+expect_check_rc 1 "expires current objects" "a 365-day expiry on tenant/"
 
 # (c) A second rule that reaches the catalog, beside a correct tenant rule —
 #     the shape a well-meaning addition actually takes.
-put_lifecycle '{"Rules":[{"ID":"tenant","Status":"Enabled","Filter":{"Prefix":"tenant/"},"Expiration":{"Days":90}},{"ID":"tidy-raw","Status":"Enabled","Filter":{"Prefix":"raw/"},"Expiration":{"Days":30}}]}'
+put_lifecycle '{"Rules":[{"ID":"tenant","Status":"Enabled","Filter":{"Prefix":"tenant/"},"NoncurrentVersionExpiration":{"NoncurrentDays":7}},{"ID":"tidy-raw","Status":"Enabled","Filter":{"Prefix":"raw/"},"Expiration":{"Days":30}}]}'
 expect_check_rc 1 "reaches the catalog zone" "a second rule expiring raw/ (whose retention is indefinite by decision)"
 
 # (d) ABSENT — the one case where "there is no retention rule" is the truth,
@@ -576,20 +579,18 @@ echo "==> §8  The prefixes and the window do not drift across their three homes
 # fail loudly — it silently widens a policy.
 RS="$(bash "${REPO_DIR}/tests/lake/kit_lake_dir.sh")/src/tenant.rs"
 RUST_TENANT=$(grep -oP 'TENANT_ROOT: &str = "\K[^"]+' "$RS")
-RUST_DAYS=$(grep -oP 'RETENTION_DAYS: u32 = \K[0-9]+' "$RS")
 # Split on the comma FIRST: without it `[^"]+` happily matches the `, ` between
 # two quoted strings and the list comes out with a phantom entry in it.
 RUST_CATALOG=$(grep -oP 'CATALOG_ROOTS: &\[&str\] = &\[\K[^]]+' "$RS" |
 	tr ',' '\n' | grep -oP '"\K[^"]+')
 
 [ "$RUST_TENANT" = "tenant/" ] || die "tenant.rs says the zone is ${RUST_TENANT}; this gate is written against tenant/"
-[ "$RUST_DAYS" = "90" ] || die "tenant.rs says ${RUST_DAYS}-day retention; 90 is the product limit"
 
 SRC_POLICIES="${REPO_DIR}/deploy/policies/tenant-zone"
 grep -q "\"Prefix\": \"${RUST_TENANT}\"" "${SRC_POLICIES}/lifecycle.json" ||
 	die "lifecycle.json does not scope itself to ${RUST_TENANT}"
-grep -q "\"Days\": ${RUST_DAYS}" "${SRC_POLICIES}/lifecycle.json" ||
-	die "lifecycle.json does not expire after ${RUST_DAYS} days"
+grep -q '"Expiration"' "${SRC_POLICIES}/lifecycle.json" &&
+	die "lifecycle.json expires current objects; a tenant that exists keeps its zone data"
 grep -q "{{BUCKET}}/${RUST_TENANT}\*" "${SRC_POLICIES}/catalog-credentials.json" ||
 	die "the catalog policy does not deny ${RUST_TENANT} by that name"
 grep -q "{{BUCKET}}/${RUST_TENANT}\*" "${SRC_POLICIES}/tenant-credentials.json" ||
@@ -604,11 +605,11 @@ done
 ZONE_SH="${REPO_DIR}/deploy/setup-tenant-zone.sh"
 grep -q "^TENANT_PREFIX=\"${RUST_TENANT}\"$" "$ZONE_SH" ||
 	die "setup-tenant-zone.sh disagrees with tenant.rs about the zone prefix"
-grep -q "^RETENTION_DAYS=${RUST_DAYS}$" "$ZONE_SH" ||
-	die "setup-tenant-zone.sh disagrees with tenant.rs about the retention window"
+grep -q "^RETENTION_DAYS=" "$ZONE_SH" &&
+	die "setup-tenant-zone.sh still carries a retention window; none expires current objects"
 grep -q "^CATALOG_PREFIXES=\"$(echo "$RUST_CATALOG" | tr '\n' ' ' | sed 's/ $//')\"$" "$ZONE_SH" ||
 	die "setup-tenant-zone.sh disagrees with tenant.rs about the catalog prefixes"
-echo "    ok   ${RUST_TENANT} / ${RUST_CATALOG//$'\n'/ } / ${RUST_DAYS}d agree across Rust, the policies and the script"
+echo "    ok   ${RUST_TENANT} / ${RUST_CATALOG//$'\n'/ } agree across Rust, the policies and the script"
 
 echo ""
 echo "==> tests/lake/tenant_zone.sh PASSED"

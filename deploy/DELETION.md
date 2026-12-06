@@ -145,15 +145,16 @@ the tombstone exists:
 * **Bucket versions.** If the lake bucket is versioned, a `DeleteObject`
   leaves a delete marker and the previous versions become noncurrent. They are
   ciphertext under a key that no longer derives, and
-  `NoncurrentVersionExpiration: 90` in
-  `deploy/policies/tenant-zone/lifecycle.json` removes them within the zone's
-  own retention window. The tenant credential is denied
+  the `tenant/` rule's noncurrent-version expiry (7 days, `infra/lake.tf`)
+  removes them. The tenant credential is denied
   `s3:PutBucketVersioning`, so this job cannot change that arrangement in
   either direction.
 * **Anything already aged past the drop, or copied out by hand.** Same
-  answer: unreadable by key, and the 90-day lifecycle bounds how long even the
-  ciphertext lives. That is what makes 90 days safer than "indefinite, with a
-  delete button".
+  answer: unreadable by key. Current objects under `tenant/` do not expire (a
+  live tenant keeps its data), so nothing ages out a copy left behind by a
+  missed deletion: the tombstone is what makes it ciphertext nobody can open,
+  and only noncurrent versions expire. `dumpstar tenant purge` runs this
+  deletion itself and refuses success until it is proven.
 * **The tenant's own SQLite database**, which this command does not touch at
   all. See §6.
 

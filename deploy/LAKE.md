@@ -35,7 +35,7 @@ transform tier is `pd-hkbc`.
 > beside it: cross-tenant, shared, retained indefinitely, reached with the
 > broad catalog credentials. The same bucket also holds the **tenant zone**
 > under `tenant/`, which is a different object under different governance:
-> always tenant-keyed, 90-day retention, its own credentials, plain Parquet.
+> always tenant-keyed, kept while the tenant exists (a purge removes it), its own credentials, plain Parquet.
 > Its runbook is [`TENANT_ZONE.md`](TENANT_ZONE.md). Nothing in this file
 > applies to it, and that separation is the reason "tenant data never enters
 > the lake" still holds.

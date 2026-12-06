@@ -31,6 +31,7 @@ dumpstar-core.workspace = true
 dumpstar-db.workspace = true
 dumpstar-derive.workspace = true
 dumpstar-ingest.workspace = true
+dumpstar-erase.workspace = true
 dumpster-kit-keys.workspace = true
 dumpster-kit-lake.workspace = true
 dumpstar-server.workspace = true

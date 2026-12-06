@@ -258,11 +258,16 @@ pub fn run(args: TenantArgs) -> anyhow::Result<()> {
                     a.database_id
                 );
             }
-            let user = tenants::purge(&a.database_id)?;
+            let purged = dumpstar_erase::purge_tenant_from_env(&a.database_id)?;
             println!(
-                "Purged database {} (last held by {}). \
-                 Its S3 replica outlives it until retention expires.",
-                user.database_id, user.handle
+                "Purged database {} (last held by {}). Its tenant-zone data is gone ({} object(s) \
+                 removed, nothing left under tenant/database_id={}/) and its lake key is \
+                 tombstoned. Its S3 replica of the database and the zone's prior object versions \
+                 expire under the bucket's noncurrent-version rules.",
+                purged.user.database_id,
+                purged.user.handle,
+                purged.zone_objects_removed,
+                purged.user.database_id
             );
         }
         TenantCommand::Clone(a) => {

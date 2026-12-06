@@ -246,7 +246,7 @@ pub enum Scope {
     Row { table: String, id: i64 },
     /// Every current holding whose newest event was WRITTEN before `before`
     /// (sp-60m8yh, ported from pokedumpster sp-jsouzc) — the nightly refresh
-    /// that keeps the tenant zone's 90-day expiry from taking a holding nobody
+    /// that keeps the tenant zone's (former) 90-day expiry from taking a holding nobody
     /// has touched.
     ///
     /// "Written" is when the event reached the outbox, not its `occurred_at`:

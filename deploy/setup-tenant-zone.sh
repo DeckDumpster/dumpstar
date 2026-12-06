@@ -3,7 +3,8 @@
 # Govern the TENANT ZONE (pd-uz8q, item 2 of pd-8lw7).
 #
 # The tenant zone is `tenant/` inside the lake's own bucket: holdings and
-# valuations, always keyed by database_id, retained 90 days, reachable only by
+# valuations, always keyed by database_id, kept for as long as the tenant exists
+# (a purge removes them; nothing expires a current object), reachable only by
 # credentials that reach nothing else. It is a DIFFERENT OBJECT from the
 # catalog zone (`raw/`, `lake/`) that happens to share a bucket with it, and
 # this script is what makes that separation real rather than described.
@@ -16,7 +17,7 @@
 #
 # "There is no retention rule" and "I am not allowed to look" are OPPOSITE
 # facts, and this script printed the same sentence for both. On a check whose
-# subject is a rule that DELETES TENANT DATA AFTER 90 DAYS that is worse than
+# subject is a rule that must NEVER DELETE LIVE TENANT DATA that is worse than
 # having no check, because it is trusted: the direction that hurts is not the
 # one seen first (an identity that can read nothing, reported as "never
 # applied") but its inverse — once the rule IS applied, an operator whose
@@ -37,8 +38,9 @@
 #
 # ── WHAT IT APPLIES, AND WHAT IT ONLY PRINTS ────────────────────────────────
 #
-# Retention is bucket configuration, so it is APPLIED: a 90-day expiration
-# scoped to `tenant/`, read back and checked afterwards, because an S3 lifecycle
+# Retention is bucket configuration, so it is APPLIED: noncurrent-version expiry
+# scoped to `tenant/` and NO expiry of current objects (a live or detached
+# tenant's holdings stay until `dumpstar tenant purge` removes them), read back and checked afterwards, because an S3 lifecycle
 # PUT that lands somewhere unexpected reports success exactly like one that does
 # not.
 #
@@ -52,8 +54,8 @@
 #
 # ── THE REFUSALS ────────────────────────────────────────────────────────────
 #
-# This script writes a rule whose whole job is DELETING OBJECTS AFTER 90 DAYS,
-# so every way it could be pointed at the wrong bucket is a refusal:
+# This script writes lifecycle configuration that deletes object versions, so
+# every way it could be pointed at the wrong bucket is a refusal:
 #
 #   * no bucket configured          -> names ~/.config/dumpstar/lake.env and stops
 #   * the Litestream backup bucket  -> stops. That bucket holds the only
@@ -63,10 +65,11 @@
 #     or `lake/`, or one with no       INDEFINITE and deliberately unmanaged; a
 #     prefix at all                    lifecycle rule that spans the bucket would
 #                                      quietly start deleting it
-#   * 90 days changed to anything   -> stops. It is a hard product limit, not a
-#     else                             tunable — it IS the backfill window and it
-#                                      is what bounds a missed deletion's blast
-#                                      radius. Changing it is a decision to file
+#   * a rule that expires CURRENT   -> stops (exit 1), at any number of days. A
+#     tenant/ objects                  tenant that exists keeps its zone data;
+#                                      only a purge removes it (Ryan, 2026-12-05:
+#                                      "expiry should not apply to non-deleted
+#                                      tenants")
 #
 # Prod-safe: it touches no systemd unit, no podman volume, no container, and no
 # tenant database. It talks to one bucket and nothing else.
@@ -80,7 +83,6 @@ POLICY_DIR="${SCRIPT_DIR}/policies/tenant-zone"
 # other copy, and tests/lake/tenant_zone.sh §8 is what stops them drifting.
 TENANT_PREFIX="tenant/"
 CATALOG_PREFIXES="raw/ lake/"
-RETENTION_DAYS=90
 
 # The aws CLI, overridable as a whole command so the gate can run a
 # containerised one instead of depending on the host having it installed. Every
@@ -160,7 +162,7 @@ fi
 [ -n "$BUCKET" ] || die "no bucket: pass --bucket, or set DUMPSTAR_LAKE_S3_BUCKET in ${LAKE_ENV}.
 The tenant zone lives in the LAKE's bucket under the ${TENANT_PREFIX} prefix (decided 2026-08-13:
 one bucket, separate prefix, revisited once proven out). Its name is host configuration and has
-no default — guessing one here would mean applying a 90-day delete rule to a bucket nobody named."
+no default — guessing one here would mean applying a lifecycle rule to a bucket nobody named."
 
 # The one bucket this must never be pointed at. Everything in the lake is
 # reproducible; the Litestream bucket holds the only irreplaceable data in the
@@ -315,13 +317,12 @@ check_lifecycle() {
 	fi
 
 	TENANT_PREFIX="$TENANT_PREFIX" CATALOG_PREFIXES="$CATALOG_PREFIXES" \
-		RETENTION_DAYS="$RETENTION_DAYS" python3 -c '
+		python3 -c '
 import json, os, sys
 
 doc = json.load(sys.stdin)
 tenant = os.environ["TENANT_PREFIX"]
 catalog = os.environ["CATALOG_PREFIXES"].split()
-want_days = int(os.environ["RETENTION_DAYS"])
 
 problems = []
 covering = []
@@ -345,11 +346,17 @@ for rule in doc.get("Rules", []):
     # spans the whole bucket, which means raw/ — retained INDEFINITELY and
     # deliberately unmanaged — starts expiring, silently, on whatever schedule
     # the rule names.
+    expires = bool(rule.get("Expiration") or rule.get("NoncurrentVersionExpiration")
+                   or rule.get("NoncurrentVersionTransitions") or rule.get("Transitions")
+                   or rule.get("Transition"))
     if prefix == "":
-        problems.append(
-            f"rule {rid!r} has no prefix, so it spans the whole bucket: it would expire "
-            f"the catalog zone, whose retention is indefinite by decision"
-        )
+        # A whole-bucket rule that only aborts incomplete multipart uploads
+        # deletes nothing the catalog holds; one that expires does.
+        if expires:
+            problems.append(
+                f"rule {rid!r} has no prefix, so it spans the whole bucket: it would expire "
+                f"the catalog zone, whose retention is indefinite by decision"
+            )
         continue
     for c in catalog:
         if prefix.startswith(c) or c.startswith(prefix):
@@ -360,12 +367,11 @@ for rule in doc.get("Rules", []):
         continue
 
     covering.append(rid)
-    days = (rule.get("Expiration") or {}).get("Days")
-    if days != want_days:
+    current = rule.get("Expiration")
+    if current:
         problems.append(
-            f"rule {rid!r} expires {tenant} after {days} days, not {want_days}. "
-            f"{want_days} days is a hard product limit, not a tunable: it IS the backfill "
-            f"window, and it is what bounds a missed deletion s blast radius"
+            f"rule {rid!r} expires current objects under {tenant} ({current}). "
+            f"A tenant that exists keeps its zone data; only a purge removes it"
         )
 
 # Absence and wrongness are different answers with different repairs, so they
@@ -386,7 +392,7 @@ if problems:
     sys.exit(1)
 if not covering:
     sys.exit(3)
-print(f"   ok   {tenant} expires after {want_days} days ({", ".join(covering)}); "
+print(f"   ok   no rule expires current objects under {tenant} ({", ".join(covering)}); "
       f"no rule reaches the catalog zone")
 ' <<<"$applied"
 }
@@ -418,7 +424,7 @@ fi
 
 # ── Apply ───────────────────────────────────────────────────────────────────
 
-echo "==> Applying tenant-zone retention to ${BUCKET}"
+echo "==> Applying tenant-zone lifecycle to ${BUCKET}"
 LIFECYCLE="$(cat "${POLICY_DIR}/lifecycle.json")"
 PUT_ERR="$(mktemp)"
 PUT_RC=0

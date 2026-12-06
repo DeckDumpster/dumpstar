@@ -341,14 +341,7 @@ pub fn reattach(database_id: &str) -> Result<Tenant> {
 pub fn purge(database_id: &str) -> Result<User> {
     let path = tenant_db_path_for_id(database_id)?;
     let conn = registry::open()?;
-    let user = registry::find(&conn, database_id)?
-        .ok_or_else(|| DbError::NotFound(format!("no user with database id {database_id:?}")))?;
-    if user.state == UserState::Active {
-        return Err(DbError::Conflict(format!(
-            "user {:?} is still active — `dumpstar tenant detach {}` first",
-            user.handle, user.handle
-        )));
-    }
+    purgeable(&conn, database_id)?;
     // The file first. A row naming a database that is gone shows up in
     // `list` as missing; a database no row names is unattributable, and that
     // is the state this whole design exists to prevent.
@@ -359,6 +352,27 @@ pub fn purge(database_id: &str) -> Result<User> {
     remove_sidecars(&path);
     let _ = std::fs::remove_dir_all(litestream_dir(&path));
     Ok(registry::delete(&conn, database_id)?)
+}
+
+fn purgeable(conn: &rusqlite::Connection, database_id: &str) -> Result<User> {
+    let user = registry::find(conn, database_id)?
+        .ok_or_else(|| DbError::NotFound(format!("no user with database id {database_id:?}")))?;
+    if user.state == UserState::Active {
+        return Err(DbError::Conflict(format!(
+            "user {:?} is still active — `dumpstar tenant detach {}` first",
+            user.handle, user.handle
+        )));
+    }
+    Ok(user)
+}
+
+/// The refusals [`purge`] makes before it destroys anything, asked on their own:
+/// the id names a registered tenant, and that tenant is detached. A caller that
+/// must remove something else first (the tenant's zone data) asks this before it
+/// does, so a live tenant is refused before any of it is touched.
+pub fn ensure_purgeable(database_id: &str) -> Result<User> {
+    tenant_db_path_for_id(database_id)?;
+    purgeable(&registry::open()?, database_id)
 }
 
 /// One database moved between the two ways of naming it.

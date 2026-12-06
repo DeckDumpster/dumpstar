@@ -266,8 +266,8 @@ impl Scope {
         match self {
             Scope::Collection => Source::Backfill,
             // The `source` column's CHECK admits three values and an existing
-            // collection's table cannot be re-checked in place; a refresh IS a
-            // redrive of current state, and the ledger's scope says which.
+            // collection's table cannot be re-checked in place; the ledger's scope says
+            // which redrive it was.
             Scope::Seq { .. } | Scope::Row { .. } => Source::Redrive,
         }
     }
@@ -328,7 +328,8 @@ pub struct EmitRun {
     pub forced: bool,
 }
 
-/// Every emit run this collection has recorded, newest first.
+/// Every emit run this collection has recorded, newest first. `scope` is read as
+/// text, so rows an earlier release wrote (`stale:<cutoff>`) are history it still lists.
 pub fn runs(conn: &Connection) -> Result<Vec<EmitRun>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT id, scope, source, completed_at, rows_emitted, seq_first, seq_last, forced \
@@ -1704,6 +1705,25 @@ mod tests {
              the redrive carries the row's own timestamp, not the moment it \
              was re-emitted"
         );
+    }
+
+    /// A refresh run an earlier release recorded is history the ledger still lists.
+    #[test_id(t6h17kw)]
+    #[test]
+    fn a_ledger_row_from_the_removed_refresh_is_still_listed() {
+        let (_dir, conn) = user_conn();
+        conn.execute(
+            &format!(
+                "INSERT INTO {EMIT_LOG} (scope, source, completed_at, rows_emitted, forced) \
+                 VALUES ('stale:2026-01-01T00:00:00.000Z', 'redrive', '2026-03-01T03:00:00.000Z', 4, 0)"
+            ),
+            [],
+        )
+        .unwrap();
+        let runs = runs(&conn).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].scope, "stale:2026-01-01T00:00:00.000Z");
+        assert_eq!(runs[0].rows_emitted, 4);
     }
 
     /// The property the test above depends on: [`emit`] dates an event with

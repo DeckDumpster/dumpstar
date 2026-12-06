@@ -100,18 +100,8 @@ not conclude is §4b: "there is no rule" and "I could not read the rule" are
 opposite facts and get different exits, because the repair for one is to apply
 a rule the other already has.
 
-The shipper's nightly re-materialisation of state that is still current is no
-longer what keeps a tenant from ageing out; it stays until its removal lands
-after the live bucket has lost the expiry.
-
-The shipper meets it itself (sp-60m8yh): before each night's shipment
-`dumpstar-ship run` re-emits, through the outbox, every holding whose newest
-event was written more than `REFRESH_AGE_DAYS` ago (`RETENTION_DAYS` minus 30,
-so 60 today), and prints per tenant how many it refreshed. A holding with a
-recent event is not touched, so a quiet night emits nothing, and a removal is
-not re-emitted. The refresh is recorded in `ownership_emit_log` as
-`stale:<cutoff>` (provenance `redrive`). The container gates back-date events
-by months and ship with `--no-refresh`; the Rust shipping tests cover the refresh.
+The shipper ships only what changed: it does not re-emit unchanged holdings to
+outlast an expiry, because a live tenant's objects have none.
 
 > Raising the window is a **decision to file**, not a default to edit. It
 > appears in three files that a gate holds together (§5); changing one is a

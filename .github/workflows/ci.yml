@@ -92,8 +92,7 @@ jobs:
           spill-max-instances: 2
           aws-role-to-assume: ${{ secrets.AWS_SPILL_ROLE_ARN }}
           # Join the tailnet so the EC2 runner reaches the shared sccache; with
-          # 'false' every compile ran cold (PR 77: 'http://100.113.203.21:9431
-          # unreachable — compiling cold'), sp-ducjtr.
+          # 'false' every compile ran cold (sp-ducjtr).
           spill-tailnet:      'true'
 
   # NAMED `gate` BECAUSE THAT NAME IS A CONTRACT WITH SPIRA. Spira's merge queue
@@ -249,6 +248,8 @@ jobs:
           SPIRA_TEST_DENY_LIST="$RUNNER_TEMP/deny-list" bash deploy/ci.sh
         env:
           SPIRA_DENY_TEXT: ${{ vars.SPIRA_TEST_DENY_LIST }}
+          # The compile cache's address (deploy/rust-cache.sh).
+          SHARED_SCCACHE_ENDPOINT: ${{ vars.SHARED_SCCACHE_ENDPOINT }}
           # Pull requests test the tree that will land; only those publish it.
           DUMPSTAR_PUBLISH_IMAGE: ${{ github.event_name == 'pull_request' && '1' || '' }}
           GHCR_USER: ${{ github.actor }}

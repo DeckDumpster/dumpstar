@@ -80,6 +80,7 @@ impl Sandbox {
                 || name == "CARGO_INCREMENTAL"
                 || name.starts_with("SCCACHE_")
                 || name.starts_with("DUMPSTAR_")
+                || name == "SHARED_SCCACHE_ENDPOINT"
                 || name == "SUDO_USER"
             {
                 cmd.env_remove(&key);
@@ -312,7 +313,7 @@ fn unreachable_store_falls_back_says_so() {
         "dumpstar_rust_cache_enable",
         &[
             ("DUMPSTAR_RUST_CACHE", "on"),
-            ("DUMPSTAR_SCCACHE_ENDPOINT", "http://127.0.0.1:1"),
+            ("SHARED_SCCACHE_ENDPOINT", "http://127.0.0.1:1"),
         ],
     );
     assert_eq!(status, Some(0), "{out}");
@@ -329,11 +330,28 @@ fn required_cache_unreachable_store_fails_and_names_the_endpoint() {
         "dumpstar_rust_cache_enable",
         &[
             ("DUMPSTAR_RUST_CACHE", "required"),
-            ("DUMPSTAR_SCCACHE_ENDPOINT", "http://127.0.0.1:1"),
+            ("SHARED_SCCACHE_ENDPOINT", "http://127.0.0.1:1"),
         ],
     );
     assert_eq!(status, Some(1), "{out}");
     assert!(out.contains("http://127.0.0.1:1 unreachable"), "{out}");
+}
+
+/// Unset, and empty: what GitHub passes for a variable that does not exist.
+#[test_id(t7qekoj)]
+#[test]
+fn no_endpoint_compiles_cold_or_fails_when_required() {
+    let sandbox = Sandbox::new();
+    sandbox.stub("sccache-dir/bin/sccache", "#!/bin/sh\n");
+    for env in [&[][..], &[("SHARED_SCCACHE_ENDPOINT", "")][..]] {
+        for (mode, want) in [("on", 0), ("required", 1)] {
+            let env = [env, &[("DUMPSTAR_RUST_CACHE", mode)]].concat();
+            let (status, out) = sandbox.run_rust_cache("dumpstar_rust_cache_enable", &env);
+            assert_eq!(status, Some(want), "{out}");
+            let said = "==> rust cache: SHARED_SCCACHE_ENDPOINT is not set — compiling cold";
+            assert_eq!(out.matches(said).count(), 1, "{out}");
+        }
+    }
 }
 
 #[test_id(t3atfdi)]
@@ -775,6 +793,8 @@ fn run_with_server(sandbox: &Sandbox, mode: &str, port: u16, call: &str) -> (Opt
         call,
         &[
             ("DUMPSTAR_RUST_CACHE", mode),
+            // Answered by the stub `curl`.
+            ("SHARED_SCCACHE_ENDPOINT", "http://store.invalid"),
             // Too short to outlast a test execution: enable overrides it.
             ("SCCACHE_IDLE_TIMEOUT", "1"),
             ("DUMPSTAR_SCCACHE_SERVER_PORT", &port.to_string()),

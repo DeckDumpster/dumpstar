@@ -20,9 +20,12 @@
 # deploy/runner-deps.sh as nix build's out-link, DUMPSTAR_SCCACHE_DIR. That is
 # the only binary used; one on PATH is ignored.
 #
-# DUMPSTAR_SCCACHE_ENDPOINT   the WebDAV store (default: the tailnet address below)
+# SHARED_SCCACHE_ENDPOINT     the WebDAV store. No default: Spira sets it for its
+#                             tiers and rounds, ci.yml from the repository
+#                             variable of that name. Unset or empty is an
+#                             unavailable store (see the modes).
 # DUMPSTAR_SCCACHE_SERVER_PORT  the local sccache server's port (default 4226)
-# DUMPSTAR_RUST_CACHE=on      (default) a missing binary, an unreachable store, or
+# DUMPSTAR_RUST_CACHE=on      (default) a missing binary, no or an unreachable store, or
 #                             a server that does not start or is gone by a report
 #                             compiles cold, slower, and the line printed says so
 # DUMPSTAR_RUST_CACHE=required  the same print the same line and return 1
@@ -40,7 +43,6 @@
 #
 # A clean cache is never a failure. Silence would read as "cache working".
 
-DUMPSTAR_SCCACHE_DEFAULT_ENDPOINT="http://100.113.203.21:9431"
 DUMPSTAR_SCCACHE_DIR="${DUMPSTAR_SCCACHE_DIR:-$HOME/.cache/dumpstar-sccache-bin}"
 DUMPSTAR_SCCACHE_SERVER_PORT="${DUMPSTAR_SCCACHE_SERVER_PORT:-4226}"
 DUMPSTAR_RUST_CACHE_STATE=off
@@ -82,7 +84,7 @@ _dumpstar_sccache_start_server() {
 }
 
 dumpstar_rust_cache_enable() {
-	local endpoint="${DUMPSTAR_SCCACHE_ENDPOINT:-${SCCACHE_WEBDAV_ENDPOINT:-$DUMPSTAR_SCCACHE_DEFAULT_ENDPOINT}}"
+	local endpoint="${SHARED_SCCACHE_ENDPOINT:-}"
 	local bin="$DUMPSTAR_SCCACHE_DIR/bin/sccache"
 	DUMPSTAR_RUST_CACHE_STATE=off
 	if [ "${DUMPSTAR_RUST_CACHE:-on}" = off ]; then
@@ -91,6 +93,11 @@ dumpstar_rust_cache_enable() {
 	fi
 	if [ ! -x "$bin" ]; then
 		echo "==> rust cache: sccache not installed at ${bin} (bash deploy/runner-deps.sh --sccache) — compiling cold"
+		_dumpstar_rust_cache_unavailable
+		return
+	fi
+	if [ -z "$endpoint" ]; then
+		echo "==> rust cache: SHARED_SCCACHE_ENDPOINT is not set — compiling cold (slower, still correct)"
 		_dumpstar_rust_cache_unavailable
 		return
 	fi

@@ -1257,7 +1257,7 @@ fn baked_full_install(sandbox: &Sandbox) -> (Output, String) {
 fn baked_full_install_checking(sandbox: &Sandbox, groups: &str) -> (Output, String) {
     sandbox.stub(
         "bin/rustup",
-        "#!/bin/sh\necho '1.99.1-x86_64-unknown-linux-gnu (default)'\n",
+        "#!/bin/sh\necho '1.101.0-x86_64-unknown-linux-gnu (default)'\n",
     );
     // The first thing past the fast path is apt's `dpkg -s`: a missed fast path
     // ends there, before it can install anything on this machine.
@@ -1463,7 +1463,7 @@ fn full_install_fast_path_reports_how_long_each_check_group_took() {
         "bin/cargo",
         &format!("#!/bin/sh\necho 'cargo-nextest {nextest}'\n"),
     );
-    sandbox.stub("bin/rustc", "#!/bin/sh\necho 'rustc 1.99.1'\n");
+    sandbox.stub("bin/rustc", "#!/bin/sh\necho 'rustc 1.101.0'\n");
     sandbox.stub("bin/node", "#!/bin/sh\necho v22.0.0\n");
     sandbox.stub("bin/npm", "#!/bin/sh\necho 10.0.0\n");
     let groups = "rust nextest node";

@@ -1403,9 +1403,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-catalog"
-version = "0.1.8"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "5cbb0f8d83b8735be5f4c7e37c28230a178751f749605f11b06dac5bad89ac0a"
+checksum = "06bae679274160a5811505073734ec6e547f3abf4ac0740244b0ec163200d21a"
 dependencies = [
  "dumpster-kit-tcgcsv",
  "hex",
@@ -1416,9 +1416,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-conformance"
-version = "0.1.6"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "b26e6a6933ff9ce4e443a4d2849a9a2679a8df8d69a5097d137ce8e248ca9860"
+checksum = "f97dc5d360471b6dbc8d95cd81b5ac8bd87a80e214d5b9427de797f15908e0e4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1426,9 +1426,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-derive"
-version = "0.1.6"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "780221d53fad9a81ad6b86cc0337b1cd44485231cc80d3e48b8f7285bb7018c2"
+checksum = "f7b508fbea32939e6b9e2058a663340877ccc9c029b6ba30d87430ff89f9c1b9"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1437,9 +1437,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-erase"
-version = "0.1.6"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "c9209687bcdbad44f3279b9af3389ab901cac9f6f72e5739e1eb9a421b89958c"
+checksum = "fd387ac80d01f127f2e0e3dc6a52971f170ca03ecd535d00c8fc7991a30f6b54"
 dependencies = [
  "dumpster-kit-keys",
  "dumpster-kit-lake",
@@ -1451,9 +1451,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-keys"
-version = "0.1.6"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "229c5700adb88293770a743c97b68f8cda10346ca6985309c143f87c56c5ab8c"
+checksum = "c372cbc68c9ca8909b428d1b579888fad13b7893e79c38b45672718d6d54b821"
 dependencies = [
  "chrono",
  "dumpster-kit-tenancy",
@@ -1468,9 +1468,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-lake"
-version = "0.1.6"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "a8dff6b8333403de37cee083eacb4c36409c5e5c3b8adfd16dea466f9e3d4501"
+checksum = "687fb81bcc705c6ed924cf31309fb0638e0f985492959b94bd5299096d578cdf"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -1487,9 +1487,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-lakehouse"
-version = "0.1.6"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "1915bfe8f4ba93d667267c05d3c3fd88542c02eb531ab4e6b3d6ff3fbfb0cbc7"
+checksum = "c661a40f5724bd207e5171d4f06b5fbfd89bf85178fe8e6061e0765043b7f3d2"
 dependencies = [
  "anyhow",
  "dumpster-kit-derive",
@@ -1500,9 +1500,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-mcp"
-version = "0.1.6"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "661848b916786b5da1c25c8723d6fa3d03406d31bde329bc148fa6f12e111b68"
+checksum = "885f833d6b178fda74c738c73d1c08390034b96382160c5fffd61dd41ad66856"
 dependencies = [
  "axum",
  "dumpster-kit-telemetry",
@@ -1515,9 +1515,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-mcp-auth"
-version = "0.1.9"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "46eb4519d594a0477e8f659d0078cb03e7a0db8a17f6db548d83b77123697af8"
+checksum = "cb767bc197a1399fe3aabcac841e28207c3690bf5cfb8c5aad7e9188cdb6b632"
 dependencies = [
  "axum",
  "dumpster-kit-oidc",
@@ -1534,9 +1534,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-oidc"
-version = "0.1.9"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "5516beb907a66f5670e3957f6fe87b6ce4984df4512a9c99cb38250e3c4c733f"
+checksum = "932f852504c9e76767368d8638715fe97cdcb357ca56decd1a22d5e78e59f8ce"
 dependencies = [
  "axum",
  "base64",
@@ -1555,9 +1555,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-ship"
-version = "0.1.6"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "5fb6b63c9d278773f4c2fbb2307039407e9286bf5672c08b4dfac29db186a2dd"
+checksum = "4fa3c04836bb772a189eaeb544b0410186a1eacbae7a9d03c1f66179b8ecdff1"
 dependencies = [
  "aes-gcm",
  "bytes",
@@ -1576,9 +1576,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-tcgcsv"
-version = "0.1.9"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "70499957b2eb822c5edd355c5d082a8f92d9b9beae39c10ef286248b5167dc2b"
+checksum = "71a0843d062820f8a500dc9d244fced86197b726ea54f9bba0f0b6b6d0e3fb7d"
 dependencies = [
  "serde",
  "serde_json",
@@ -1587,9 +1587,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-telemetry"
-version = "0.1.9"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "00db5f688b82170014a5fed9b7912ace0b877e87ec6e0c38f7c8768711210562"
+checksum = "7aff63de49d1b03d170808e1caaea9052fe155489e65009d5bdd347b0f5dd7f6"
 dependencies = [
  "axum",
  "reqwest",
@@ -1599,9 +1599,9 @@ dependencies = [
 
 [[package]]
 name = "dumpster-kit-tenancy"
-version = "0.1.9"
+version = "0.2.0"
 source = "sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/"
-checksum = "6b13d35a03d5326e2d6cdc949cd661a89b1c5c0542f388358c7a55b7688cfea5"
+checksum = "eddae821f22e1789d57779688aebc36c4ba64fa6c2dd7459862ddcca6aacc75b"
 dependencies = [
  "axum",
  "base64",

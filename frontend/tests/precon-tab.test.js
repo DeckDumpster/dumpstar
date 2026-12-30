@@ -15,6 +15,7 @@ const precon = (precon_id, set_name, name, card_count, extra = {}) => ({
 	set_name,
 	kind: 'spotlight',
 	card_count,
+	extra_count: 0,
 	leader_image: null,
 	...extra
 });
@@ -59,6 +60,21 @@ test('each row shows leader art, name, card count and its add button', () => {
 		assert.equal(count(t, ADD), 1);
 	}
 	assert.match(rows[0], /<img[^>]*src="\/img\/boba\.webp"/);
+});
+
+test('a box with cards beyond its deck shows both counts', () => {
+	const html = markup(PreconList, {
+		...props,
+		precons: [
+			precon('a', 'Set', 'With extras', 50, { extra_count: 23 }),
+			precon('b', 'Set', 'Without', 50)
+		]
+	});
+	const [withExtras, without] = (html.match(/<li\b[\s\S]*?<\/li>/g) ?? []).map(text);
+	assert.ok(withExtras.includes('50-card deck, 23 more in the box'), withExtras);
+	assert.ok(!withExtras.includes('50 cards'), withExtras);
+	assert.ok(without.includes('50 cards'), without);
+	assert.ok(!without.includes('in the box'), without);
 });
 
 test('a repeat add answered 409 shows the server message and a confirm', async () => {

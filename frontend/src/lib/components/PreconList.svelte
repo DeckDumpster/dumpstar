@@ -48,7 +48,11 @@
 					{/if}
 					<div class="what">
 						<span class="name">{p.deck ? `${p.name} (${p.deck})` : p.name}</span>
-						<span class="meta">{count(p.card_count)} cards</span>
+						<span class="meta">
+							{p.extra_count
+								? `${count(p.card_count)}-card deck, ${count(p.extra_count)} more in the box`
+								: `${count(p.card_count)} cards`}
+						</span>
 					</div>
 					<Button disabled={busy} onclick={() => onAdd(p.precon_id)}>
 						Add to collection and create deck

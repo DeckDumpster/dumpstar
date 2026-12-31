@@ -114,6 +114,43 @@ impl Env {
     }
 }
 
+/// The state of a catalog whose page was applied by a build with another
+/// `set-categories.csv`: the page is remembered, its sets have no category.
+#[test_id(tzoqc5l)]
+#[test]
+fn a_changed_remedial_file_reaches_a_page_already_applied() {
+    let mut e = env();
+    let page = card_list();
+    e.apply(&page);
+    let categories = "SELECT set_code || ' ' || coalesce(category, '-') FROM sets ORDER BY set_code";
+    let filed = e.rows(categories);
+    e.conn()
+        .execute_batch(
+            "UPDATE applied_payloads SET payload_hash =
+               substr(payload_hash, 1, instr(payload_hash, '#r') - 1)
+               WHERE instr(payload_hash, '#r') > 0;
+             UPDATE sets SET category = NULL;
+             INSERT INTO alarms (kind, key, severity, detail)
+               SELECT 'unmapped_set_category', set_code, 'alarm', 'x' FROM sets;",
+        )
+        .unwrap();
+    e.apply(&page);
+    assert_eq!(e.rows(categories), filed);
+    assert_eq!(
+        e.rows("SELECT key FROM alarms WHERE kind = 'unmapped_set_category'"),
+        Vec::<String>::new()
+    );
+
+    e.conn()
+        .execute("UPDATE sets SET category = NULL", [])
+        .unwrap();
+    e.apply(&page);
+    assert!(
+        e.rows(categories).iter().all(|r| r.ends_with(" -")),
+        "an unchanged page under unchanged files is skipped"
+    );
+}
+
 #[test_id(tur1bdb)]
 #[test]
 fn a_card_reads_from_the_list_as_it_did_from_the_old_api() {

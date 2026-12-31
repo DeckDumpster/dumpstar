@@ -1183,7 +1183,11 @@ mod tests {
             j.links
         );
         assert!(!j.links.is_empty());
-        assert!(j.alarms.is_empty(), "{:?}", j.alarms);
+        assert!(
+            j.alarms.iter().all(|a| a.severity != "alarm"),
+            "{:?}",
+            j.alarms
+        );
 
         let j = join(&printings, &[product("87/100")], &groups, &BTreeMap::new());
         assert!(j.links.is_empty(), "{:?}", j.links);

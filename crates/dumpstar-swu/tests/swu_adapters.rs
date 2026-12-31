@@ -1524,30 +1524,25 @@ fn an_image_of_another_card_and_a_wrong_group_are_alarmed() {
     // The card list's addresses are percent-encoded and drop the name's
     // apostrophe or slash; a shorter card name sits inside each of these.
     let w = Catalog::open_writer(&e.db).unwrap();
-    let scan = |number: &str, name: &str, stem: &str| {
-        let id = uid_of(w.conn(), "SOR", number, "Standard", "Normal");
+    let scan = |id: &str, name: &str, stem: &str| {
         w.conn()
             .execute(
-                "UPDATE cards SET name=?2 WHERE card_id=
-                   (SELECT card_id FROM printings WHERE printing_id=?1)",
-                [&id, name],
+                "INSERT INTO cards (card_id, name) VALUES (?1, ?2)",
+                [id, name],
             )
             .unwrap();
         w.conn()
             .execute(
-                "UPDATE printings SET image_url=?2 WHERE printing_id=?1",
-                [
-                    &id,
-                    &format!("https://x/0001_SWH01_CVXUX_{stem}_EN-400x557.webp"),
-                ],
+                "INSERT INTO printings (printing_id, card_id, set_code, number, variant, variant_code, finish, image_url)
+                   VALUES (?1, ?1, 'SOR', ?1, 'Standard', '01', 'Normal', ?2)",
+                [id, &format!("https://x/0001_SWH01_CVXUX_{stem}_EN-400x557.webp")],
             )
             .unwrap();
-        id
     };
-    scan("1", "Snowtrooper", "Snowtrooper");
-    scan("2", "Disciples' Devotion", "Disciples%20Devotion");
+    scan("901", "Snowtrooper", "Snowtrooper");
+    scan("902", "Disciples' Devotion", "Disciples%20Devotion");
     scan(
-        "3",
+        "903",
         "Scout/Snowtrooper Lieutenant",
         "ScoutSnowtrooper%20Lieutenant",
     );
@@ -1558,10 +1553,10 @@ fn an_image_of_another_card_and_a_wrong_group_are_alarmed() {
         .collect();
     assert_eq!(before, [img[0].key.clone()]);
     // One that names another card still alarms.
-    let wrong = scan("4", "Devotion", "ScoutSnowtrooper%20Lieutenant");
+    scan("904", "Devotion", "ScoutSnowtrooper%20Lieutenant");
     let after = check::image_wrong_card(w.conn()).unwrap();
     assert_eq!(after.len(), 2, "{after:?}");
-    assert!(after.iter().any(|a| a.key == wrong), "{after:?}");
+    assert!(after.iter().any(|a| a.key == "904"), "{after:?}");
 }
 
 #[test_id(tc0pfc2)]

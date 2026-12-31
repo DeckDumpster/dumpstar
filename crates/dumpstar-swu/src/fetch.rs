@@ -3,7 +3,6 @@
 //! polite by construction: an identified User-Agent, gzip, a pause between
 //! calls, and a bounded retry.
 
-use std::io::Read;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -52,27 +51,16 @@ impl HttpFetch {
         let resp = self
             .client
             .get(url)
-            .header("Accept-Encoding", "gzip")
             .send()
             .map_err(|e| CatalogError::Source(format!("{url}: {e}")))?;
         let status = resp.status();
-        let gz = resp
-            .headers()
-            .get("content-encoding")
-            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"gzip"));
         let body = resp
             .bytes()
             .map_err(|e| CatalogError::Source(format!("{url}: {e}")))?;
         if !status.is_success() {
             return Err(CatalogError::Source(format!("{url}: HTTP {status}")));
         }
-        if gz {
-            let mut out = Vec::new();
-            flate2::read::GzDecoder::new(&body[..]).read_to_end(&mut out)?;
-            Ok(out)
-        } else {
-            Ok(body.to_vec())
-        }
+        Ok(body.to_vec())
     }
 }
 

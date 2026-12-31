@@ -31,7 +31,7 @@ use dumpstar_derive::DeriveClock;
 use dumpstar_swu::Catalog;
 use dumpstar_swu::fetch::HttpFetch;
 use dumpstar_swu::job::run_once;
-use dumpstar_swu::swu::{OfficialSource, TcgcsvSource};
+use dumpstar_swu::swu::{OfficialRoute, OfficialSource, TcgcsvSource};
 use dumpster_kit_lake::{DirStore, RawLanding};
 use support::{FakeUpstream, Reply};
 
@@ -61,7 +61,9 @@ fn read(rel: &str) -> Vec<u8> {
 
 /// The recorded SOR load, served by URL. `official` false makes the official
 /// API answer 503, which is how a night with a dead official API is produced.
-fn start_upstream(official: bool) -> FakeUpstream {
+/// `card_list` is what the public card list answers; without it that route
+/// serves the old pages too, which parse as what they are.
+fn start_upstream(official: bool, card_list: Option<Vec<u8>>) -> FakeUpstream {
     let mut pages: Vec<Vec<u8>> = (1..=10)
         .map(|i| read(&format!("official-sor-pages/sor-page{i}.json.gz")))
         .collect();
@@ -107,12 +109,22 @@ fn start_upstream(official: bool) -> FakeUpstream {
         {
             return Reply::png(format!("picture {bare}").into_bytes());
         }
-        if decoded.starts_with("/api/cards") {
+        if decoded.starts_with("/api/card-database/cards")
+            && let Some(page) = &card_list
+        {
+            return Reply::ok(String::from_utf8(page.clone()).unwrap());
+        }
+        let legacy = decoded.starts_with("/api/cards");
+        if legacy || decoded.starts_with("/api/card-database/cards") {
             if !official {
                 return Reply::status(503, r#"{"error":"official is down"}"#);
             }
             let n: usize = decoded
-                .split("pagination[page]=")
+                .split(if legacy {
+                    "pagination[page]="
+                } else {
+                    "&page="
+                })
                 .nth(1)
                 .and_then(|r| r.split('&').next())
                 .and_then(|n| n.parse().ok())
@@ -155,7 +167,7 @@ impl Harness {
         Self {
             root: tmp.path().to_path_buf(),
             _tmp: tmp,
-            upstream: start_upstream(official),
+            upstream: start_upstream(official, None),
         }
     }
 
@@ -199,7 +211,7 @@ impl Harness {
         let official = OfficialSource {
             http: &http,
             base: self.upstream.base_url(),
-            since: None,
+            route: OfficialRoute::CardList,
             crawled_on: None,
             today: "2026-10-13".into(),
         };
@@ -243,11 +255,15 @@ impl Harness {
 
     /// The landing unit: `dumpstar data refresh`.
     fn land(&self) -> anyhow::Result<()> {
+        self.land_on(DATE, CLOCK)
+    }
+
+    fn land_on(&self, date: &str, at: &str) -> anyhow::Result<()> {
         let _guard = self.point_env_at_upstream();
-        let clock = DeriveClock::from_manifest(CLOCK, "the test's clock").unwrap();
+        let clock = DeriveClock::from_manifest(at, "the test's clock").unwrap();
         let landing = Arc::new(RawLanding::new(
             Box::new(DirStore::new(self.raw())),
-            DATE,
+            date,
             clock.fetched_at(),
         ));
         dumpstar_derive::land(&dumpstar_derive::Options {
@@ -259,9 +275,46 @@ impl Harness {
         .map(|_| ())
     }
 
+    /// A night as it was landed before the move: the old API's pages, at their
+    /// own URLs, and TCGCSV.
+    fn land_legacy(&self, date: &str, at: &str) {
+        let _guard = self.point_env_at_upstream();
+        let clock = DeriveClock::from_manifest(at, "the test's clock").unwrap();
+        let landing = Arc::new(RawLanding::new(
+            Box::new(DirStore::new(self.raw())),
+            date,
+            clock.fetched_at(),
+        ));
+        let fetch = dumpstar_derive::WireFetch::new(
+            dumpstar_ingest::landing::Wire::default().landing_in(Arc::clone(&landing)),
+        )
+        .unwrap();
+        OfficialSource {
+            http: &fetch,
+            base: self.upstream.base_url(),
+            route: OfficialRoute::Legacy,
+            crawled_on: None,
+            today: date.into(),
+        }
+        .fetch()
+        .unwrap();
+        TcgcsvSource {
+            http: &fetch,
+            base: self.upstream.base_url(),
+            last_updated: None,
+        }
+        .fetch()
+        .unwrap();
+        dumpstar_derive::finalize_landing(&landing, None).unwrap();
+    }
+
     fn derive(&self, db: &Path) -> Output {
+        self.derive_date(db, DATE)
+    }
+
+    fn derive_date(&self, db: &Path, date: &str) -> Output {
         Command::new(env!("CARGO_BIN_EXE_dumpstar-lake-derive"))
-            .args(["shared", "--ingest-date", DATE, "--db"])
+            .args(["shared", "--ingest-date", date, "--db"])
             .arg(db)
             .arg("--data-dir")
             .arg(&self.root)
@@ -381,6 +434,49 @@ fn a_dead_official_api_still_derives_the_prices_and_exits_2() {
     assert!(text(&out).contains("TCGCSV half alone"), "{}", text(&out));
     assert!(scalar::<i64>(&db, "SELECT COUNT(*) FROM tcgcsv_products") > 0);
     assert_eq!(scalar::<i64>(&db, "SELECT COUNT(*) FROM cards"), 0);
+}
+
+/// A catalog built from `raw/` alone reads the old API's last landing first, so
+/// it holds what a catalog that lived through the move holds.
+#[test_id(tgworq1)]
+#[test]
+fn a_lost_catalog_is_seeded_from_the_old_apis_last_landing() {
+    let mut list = Vec::new();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/swu/card-list-trim.json.gz"),
+        )
+        .unwrap(),
+    )
+    .read_to_end(&mut list)
+    .unwrap();
+    let mut h = Harness::start(true);
+    h.upstream = start_upstream(true, Some(list));
+    h.land_legacy("2026-12-14", "2026-12-14T06:00:00Z");
+    h.land_on("2026-12-20", "2026-12-20T06:00:00Z")
+        .expect("the landing run");
+
+    let lived = h.db("lived");
+    for date in ["2026-12-14", "2026-12-20"] {
+        let out = h.derive_date(&lived, date);
+        assert!(out.status.success(), "{}", text(&out));
+    }
+    let rebuilt = h.db("rebuilt");
+    let out = h.derive_date(&rebuilt, "2026-12-20");
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("seeding it from 2026-12-14"),
+        "{}",
+        text(&out)
+    );
+    let held = "SELECT group_concat(printing_id || card_id || IFNULL(artist, '') ||
+                       IFNULL(rules_text, ''), ';') FROM
+                (SELECT p.printing_id, p.card_id, p.artist, c.rules_text
+                   FROM printings p JOIN cards c USING (card_id) ORDER BY p.printing_id)";
+    assert_eq!(
+        scalar::<String>(&rebuilt, held),
+        scalar::<String>(&lived, held)
+    );
 }
 
 /// A derivation-version bump re-derives everything from raw: forget one

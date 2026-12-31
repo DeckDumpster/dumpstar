@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, TimeZone, Utc};
 use dumpstar_swu::fetch::Fetch;
 use dumpstar_swu::job::{JobReport, run_once};
-use dumpstar_swu::swu::{OfficialSource, TcgcsvSource};
+use dumpstar_swu::swu::{OfficialRoute, OfficialSource, TcgcsvSource};
 use dumpstar_swu::{Catalog, check, official};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -253,7 +253,7 @@ fn sync_official(e: &Env, http: &dyn Fetch, now: DateTime<Utc>) -> Vec<JobReport
     let src = OfficialSource {
         http,
         base: "https://official.test".into(),
-        since: state(e, "official.updated_since"),
+        route: OfficialRoute::Legacy,
         crawled_on: state(e, "official.crawled_on"),
         today: day_of(now),
     };
@@ -524,30 +524,22 @@ fn at_most_one_official_crawl_a_day() {
     assert_eq!(http.asked.borrow().len(), n, "no request on the same day");
 }
 
-#[test_id(t4vx07z)]
+#[test_id(tsfejsa)]
 #[test]
-fn the_official_urls_are_the_prescribed_query() {
+fn the_official_urls_are_the_public_card_list() {
     let http = sor();
     let src = OfficialSource {
         http: &http,
-        base: "https://admin.starwarsunlimited.com".into(),
-        since: None,
+        base: dumpstar_swu::swu::OFFICIAL_BASE.into(),
+        route: OfficialRoute::CardList,
         crawled_on: None,
         today: "2026-10-13".into(),
     };
-    let u = src.page_url(3);
-    for want in [
-        "/api/cards?",
-        "locale=en",
-        "pagination[pageSize]=100",
-        "pagination[page]=3",
-        "sort[0]=id:asc",
-        "populate[0]=expansion",
-        "populate[1]=variantTypes",
-        "populate[2]=rarity",
-    ] {
-        assert!(u.contains(want), "{want} missing from {u}");
-    }
+    assert_eq!(
+        src.page_url(3),
+        "https://back.starwarsunlimited.com/api/card-database/cards?locale=en\
+         &filters%5BprintingType%5D=all&sort=id&limit=500&page=3"
+    );
     assert!(dumpstar_swu::fetch::USER_AGENT.contains("dumpstar"));
 }
 

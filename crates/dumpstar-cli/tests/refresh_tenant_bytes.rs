@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use dumpstar_ingest::test_upstream::{FakeUpstream, Reply};
-use dumpstar_ingest::upstream::{ENV_OFFICIAL_BASE_URL, ENV_TCGCSV_BASE_URL};
+use dumpstar_ingest::upstream::{ENV_OFFICIAL_BASE_URL, ENV_PICTURE_BASE_URL, ENV_TCGCSV_BASE_URL};
 
 const GROUPS: &str = r#"{"results":[
     {"groupId":23237,"name":"Spark of Rebellion","abbreviation":"SOR",
@@ -25,7 +25,9 @@ const EMPTY: &str = r#"{"results":[],"success":true,"errors":[]}"#;
 fn route(target: &str, _n: usize) -> Reply {
     let path = target.split('?').next().unwrap_or(target);
     match path {
-        "/api/cards" => Reply::ok(r#"{"data":[],"meta":{"pagination":{"pageCount":1}}}"#),
+        "/api/card-database/cards" => {
+            Reply::ok(r#"{"data":[],"meta":{"pagination":{"pageCount":1}}}"#)
+        }
         "/last-updated.txt" => Reply::ok("2026-09-19T20:05:44+0000"),
         "/tcgplayer/79/groups" => Reply::ok(GROUPS),
         p if p.ends_with("/products") || p.ends_with("/prices") => Reply::ok(EMPTY),
@@ -128,4 +130,52 @@ fn a_refresh_writes_no_tenant_database_and_no_catalog() {
     for ((path, was), (_, now)) in before.iter().zip(&after) {
         assert!(was == now, "the refresh changed {}", path.display());
     }
+}
+
+/// The official list failing alone is exit 2 with TCGCSV landed; TCGCSV
+/// failing is exit 1. A picture that does not fetch changes neither.
+#[test_id(tvxlwlf)]
+#[test]
+fn the_exit_status_says_which_source_failed() {
+    let run = |down: &'static str| {
+        let home = tempfile::tempdir().unwrap();
+        let lake = tempfile::tempdir().unwrap();
+        let upstream = FakeUpstream::start(move |target, n| {
+            if target.starts_with(down) {
+                Reply::status(403, r#"{"error":"no"}"#)
+            } else {
+                route(target, n)
+            }
+        });
+        // Every picture URL answers 404 from this upstream.
+        let base = upstream.base_url();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_dumpstar"))
+            .args(["data", "refresh"])
+            .env("DUMPSTAR_HOME", home.path())
+            .env("HOME", home.path())
+            .env("DUMPSTAR_LAKE_DIR", lake.path())
+            .env(ENV_TCGCSV_BASE_URL, &base)
+            .env(ENV_OFFICIAL_BASE_URL, &base)
+            .env(ENV_PICTURE_BASE_URL, &base)
+            .env_remove("DUMPSTAR_LAKE_ENV")
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+
+    let (code, out) = run("/nothing-is-down");
+    assert_eq!(code, Some(0), "{out}");
+    assert!(out.contains("picture(s) did not land"), "{out}");
+
+    let (code, out) = run("/api/card-database");
+    assert_eq!(code, Some(2), "{out}");
+    assert!(out.contains("refresh source failed: official"), "{out}");
+    assert!(!out.contains("refresh source failed: tcgcsv"), "{out}");
+
+    let (code, out) = run("/tcgplayer");
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("refresh source failed: tcgcsv"), "{out}");
 }

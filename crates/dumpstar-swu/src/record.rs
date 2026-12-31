@@ -171,6 +171,9 @@ pub struct PrintingRecord {
     pub back_image_url: Option<String>,
     /// The official `cardUid`. Foil and non-foil printings share it.
     pub official_card_uid: Option<String>,
+    /// `printing_id` is the card list's own id: the printing has no `cardUid`.
+    #[serde(default)]
+    pub provisional_id: bool,
     pub tcgcsv_product_id: Option<i64>,
     /// tcgcsv `subTypeName`: 'Normal' or 'Foil'.
     pub tcgcsv_sub_type_name: Option<String>,

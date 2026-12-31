@@ -1259,11 +1259,15 @@ dependencies = [
  "dumpster-kit-derive",
  "dumpster-kit-lake",
  "dumpster-kit-lakehouse",
+ "flate2",
  "hex",
  "reqwest",
  "rusqlite",
+ "serde_json",
  "sha2 0.10.9",
+ "spira-test-id",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]

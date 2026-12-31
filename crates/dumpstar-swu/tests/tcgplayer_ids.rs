@@ -16,7 +16,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use dumpstar_swu::crosswalk::{Extra, OfficialPrinting, Remedial, join, join_with};
 use dumpstar_swu::fetch::Fetch;
 use dumpstar_swu::job::run_once;
-use dumpstar_swu::swu::{OfficialSource, TcgcsvSource};
+use dumpstar_swu::swu::{OfficialRoute, OfficialSource, TcgcsvSource};
 use dumpstar_swu::tcgcsv::{GroupInfo, GroupKind, ProductRecord};
 use dumpstar_swu::{Catalog, check};
 use rusqlite::Connection;
@@ -117,7 +117,7 @@ fn loaded() -> Loaded {
     let official = OfficialSource {
         http: &http,
         base: "https://official.test".into(),
-        since: None,
+        route: OfficialRoute::Legacy,
         crawled_on: None,
         today: "2026-10-13".into(),
     };

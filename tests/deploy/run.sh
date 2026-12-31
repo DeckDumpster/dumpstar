@@ -1924,9 +1924,14 @@ cat > "${WORK}/rfbin/podman" <<'EOF'
 case "$1 $2" in
 "secret inspect") exit "${DUMPSTAR_TEST_NO_SECRET:-0}" ;;
 "image exists") exit "${DUMPSTAR_TEST_NO_IMAGE:-0}" ;;
+"volume inspect")
+	printf '%s\n' "${DUMPSTAR_TEST_MOUNTPOINT:-}"
+	exit 0
+	;;
 esac
 if [ "$1" = run ]; then
 	printf 'PODMAN RUN: %s\n' "$*"
+	printf '%b' "${DUMPSTAR_TEST_JOB_OUT:-}"
 	# Every run lands now, so the line landing::require prints before the first
 	# fetch is unconditional — which is what makes its ABSENCE a wiring failure
 	# rather than an ordinary non-landing night.
@@ -2095,7 +2100,32 @@ check "and says the lake settings never reached the process" "1" \
 RF_FAILED="$(DUMPSTAR_TEST_JOB_RC=1 run_refresh)"
 check "a failed refresh exits 1" "1" "$(printf '%s' "$RF_FAILED" | grep -c 'RC=1$' || true)"
 check "and says nothing was landed" "1" \
-	"$(printf '%s' "$RF_FAILED" | grep -c 'refresh: FAILED' || true)"
+	"$(printf '%s' "$RF_FAILED" | grep -c 'refresh: FAILED — nothing was landed' || true)"
+
+# A failed run that did write to raw/ names the source that failed and what landed.
+RF_HALF="$(DUMPSTAR_TEST_JOB_RC=1 DUMPSTAR_TEST_JOB_OUT='refresh source failed: tcgcsv: HTTP 503\n  raw: official/cards — 20 part(s), 9 byte(s), complete\n  raw: tcgcsv/prices — 0 part(s), 0 byte(s), INCOMPLETE (1 failure(s))\n' run_refresh)"
+check "a failure names the source and what did land" "1" \
+	"$(printf '%s' "$RF_HALF" | grep -c 'refresh: FAILED — source failed: tcgcsv; landed, parts per dataset: official/cards (20) (rftest)' || true)"
+check "…and does not say nothing did" "0" \
+	"$(printf '%s' "$RF_HALF" | grep -c 'nothing was landed' || true)"
+
+# Exit 2: the official card list alone failed. Tolerated while a recent run read
+# it, paged once it has not for 48 hours.
+RF_MOUNT="${WORK}/rfdata"
+mkdir -p "$RF_MOUNT"
+RF_NEVER="$(DUMPSTAR_TEST_JOB_RC=2 DUMPSTAR_TEST_MOUNTPOINT="$RF_MOUNT" run_refresh)"
+check "a partial run with no full run on record pages" "1" \
+	"$(printf '%s' "$RF_NEVER" | grep -c 'RC=2$' || true)"
+date +%s > "${RF_MOUNT}/.refresh-last-tail-ok"
+RF_RECENT="$(DUMPSTAR_TEST_JOB_RC=2 DUMPSTAR_TEST_MOUNTPOINT="$RF_MOUNT" run_refresh)"
+check "a partial run inside the tolerance does not page" "1" \
+	"$(printf '%s' "$RF_RECENT" | grep -c 'RC=0$' || true)"
+check "…and names the source that failed" "1" \
+	"$(printf '%s' "$RF_RECENT" | grep -c 'PARTIAL — the official card list failed' || true)"
+echo "$(( $(date +%s) - 49 * 3600 ))" > "${RF_MOUNT}/.refresh-last-tail-ok"
+RF_STALE="$(DUMPSTAR_TEST_JOB_RC=2 DUMPSTAR_TEST_MOUNTPOINT="$RF_MOUNT" run_refresh)"
+check "a partial run past the tolerance pages" "1" \
+	"$(printf '%s' "$RF_STALE" | grep -c 'RC=2$' || true)"
 
 # --- The cutover's own failure mode (pd-lunn) -------------------------------
 #

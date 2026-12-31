@@ -189,6 +189,9 @@ pub fn apply_at(
                 }
             }
             crate::official::remap_cards(&mut page.payload, &known);
+            if page.card_list {
+                crate::keep::keep_stored(&tx, &mut page.payload)?;
+            }
             let mut r = apply_payload(&tx, &page.payload)?;
             // A card or set this page derives afresh no longer carries the alarm
             // an earlier derivation raised for it, unless the page raises it again.

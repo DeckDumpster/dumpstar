@@ -1,5 +1,9 @@
-//! The official Star Wars: Unlimited API (`admin.starwarsunlimited.com`, a
-//! Strapi): one page of `/api/cards` in, a [`CatalogPayload`] out.
+//! The official Star Wars: Unlimited card API: one page in, a
+//! [`CatalogPayload`] out. A page is either of the site's public card list
+//! ([`crate::card_database`]) or of the old Strapi `/api/cards`
+//! (`admin.starwarsunlimited.com`, gone since 2026-12-15), whose landed nights
+//! are still derived. The notes below name the old entry's fields, which the
+//! card list is rewritten into.
 //!
 //! One official entry is one printing: the Standard Foil of a card is a second
 //! entry with its own `cardUid`. The `cardUid` is the `printing_id`, so an id
@@ -57,6 +61,8 @@ pub struct Page {
     pub payload: CatalogPayload,
     pub page_count: u32,
     pub entries: usize,
+    /// The page is of the public card list, not the old API.
+    pub card_list: bool,
     /// The largest `updatedAt` on the page.
     pub max_updated_at: Option<String>,
 }
@@ -606,14 +612,18 @@ pub fn split_serial<'a>(serial: &'a str, set_code: &str) -> Option<(&'a str, &'a
 
 pub fn parse_page(bytes: &[u8]) -> Result<Page> {
     let root: Value = serde_json::from_slice(bytes)?;
-    let data = root
-        .get("data")
-        .and_then(Value::as_array)
-        .ok_or_else(|| CatalogError::Source("official page has no data array".into()))?;
-    let page_count = root
-        .pointer("/meta/pagination/pageCount")
-        .and_then(Value::as_u64)
-        .unwrap_or(1) as u32;
+    let listed = crate::card_database::entries(&root);
+    let (data, page_count) = match &listed {
+        Some(l) => (&l.entries, l.page_count),
+        None => (
+            root.get("data")
+                .and_then(Value::as_array)
+                .ok_or_else(|| CatalogError::Source("official page has no data array".into()))?,
+            root.pointer("/meta/pagination/pageCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(1) as u32,
+        ),
+    };
     let mut payload = CatalogPayload::empty();
     let mut max_updated: Option<String> = None;
     let mut seen_cards = std::collections::BTreeSet::new();
@@ -633,7 +643,10 @@ pub fn parse_page(bytes: &[u8]) -> Result<Page> {
         {
             max_updated = Some(u);
         }
-        let (Some(uid), Some(serial)) = (text(a, "cardUid"), text(a, "serialCode")) else {
+        // Only the card list gives a bare number, for a printing with no serial.
+        let number = a.get("number").and_then(Value::as_u64);
+        let serial = text(a, "serialCode");
+        let (Some(uid), true) = (text(a, "cardUid"), serial.is_some() || number.is_some()) else {
             payload.alarms.push(AlarmRecord::alarm(
                 "official_bad_record",
                 id,
@@ -666,7 +679,11 @@ pub fn parse_page(bytes: &[u8]) -> Result<Page> {
             ));
             continue;
         };
-        let Some((_, variant_code, number)) = split_serial(&serial, &set_code) else {
+        let parts = match &serial {
+            Some(s) => split_serial(s, &set_code).map(|(_, v, n)| (v.to_string(), n)),
+            None => number.map(|n| (String::new(), n.to_string())),
+        };
+        let Some((variant_code, number)) = parts else {
             payload.alarms.push(AlarmRecord::alarm(
                 "official_bad_record",
                 uid,
@@ -783,13 +800,14 @@ pub fn parse_page(bytes: &[u8]) -> Result<Page> {
             set_code,
             number,
             variant,
-            variant_code: variant_code.to_string(),
+            variant_code,
             finish: if foil { "Foil" } else { "Normal" }.into(),
             rarity: rel_name(a, "rarity"),
             artist: text(a, "artist"),
             image_url: image(a),
             back_image_url: back_image(a),
             official_card_uid: Some(uid),
+            provisional_id: a.get("provisionalId").and_then(Value::as_bool) == Some(true),
             tcgcsv_product_id: None,
             tcgcsv_sub_type_name: None,
         });
@@ -802,10 +820,12 @@ pub fn parse_page(bytes: &[u8]) -> Result<Page> {
         .collect();
     remap_cards(&mut payload, &in_page);
     let entries = data.len();
+    let card_list = listed.is_some();
     Ok(Page {
         payload,
         page_count,
         entries,
+        card_list,
         max_updated_at: max_updated,
     })
 }

@@ -56,12 +56,15 @@ pub fn run(args: SetupArgs) -> anyhow::Result<()> {
         .unwrap_or_else(|| PathBuf::from("."));
 
     if landing.is_some() {
-        dumpstar_derive::land(&dumpstar_derive::Options {
+        let report = dumpstar_derive::land(&dumpstar_derive::Options {
             clock,
             data_dir: &data_dir,
             landing,
             replay: None,
         })?;
+        if let Some(e) = report.official_failed {
+            anyhow::bail!("the official card list did not land: {e}");
+        }
     }
 
     // The search query language metadata (keywords, rarity ranks, is:-flag

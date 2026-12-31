@@ -147,6 +147,22 @@ fn a_printing_tcgcsv_lacks_is_expected_only_before_its_set_is_on_sale() {
         ]
     );
     assert_eq!(r.accepted.len(), 1);
+
+    // A main expansion shown a few cards at a time: its numbering gap waits
+    // for the release date too, and alarms from that day on.
+    c.conn()
+        .execute_batch(
+            "INSERT INTO sets (set_code, name, category, release_date) VALUES
+               ('SKY','Shown In Part','Main Expansions','2027-02-12');
+             INSERT INTO printings (printing_id, card_id, set_code, number, variant, variant_code, finish)
+               VALUES ('sky3','c','SKY','3','Standard','01','Normal');",
+        )
+        .unwrap();
+    let gap = ("standard_numbering_gap".to_string(), "SKY".to_string());
+    let day_before = Utc.with_ymd_and_hms(2027, 2, 11, 12, 0, 0).unwrap();
+    assert!(!kinds(check::run(c.conn(), day_before).unwrap()).contains(&gap));
+    let release_day = Utc.with_ymd_and_hms(2027, 2, 12, 12, 0, 0).unwrap();
+    assert!(kinds(check::run(c.conn(), release_day).unwrap()).contains(&gap));
 }
 
 #[test_id(tf7yd3l)]

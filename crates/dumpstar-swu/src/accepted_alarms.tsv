@@ -1,7 +1,8 @@
 # Alarms triaged by hand and accepted: kind, key, reason (tab separated).
 # A row accepts exactly one alarm (sp-h41oq8); a key not listed here alarms until it is
 # read, fixed in the importer or added here with its reason. Keys are TCGplayer product ids,
-# official printing ids, or card ids.
+# official printing ids, or card ids. A card is keyed n:<name and subtitle, lower case letters
+# and digits>, which holds whether the catalog has it under that id or under its number.
 ambiguous_tcgcsv	657031	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	657032	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	657033	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
@@ -236,5 +237,5 @@ wrong_group	9994988097	official files this Season 1 prize printing under its P26
 official_without_tcgcsv	6b0830716685a37424506478	the official catalog has the Weekly Play printing P26 #276 Open Fire; TCGplayer lists no product numbered 276 and no Weekly Play product of that card (checked 2026-12-31)
 official_without_tcgcsv	6b0830716685a37424506480	the official catalog has the Weekly Play printing P26 #277 Hera Syndulla - Against the Odds; TCGplayer lists no product numbered 277 and no Weekly Play product of that card (checked 2026-12-31)
 official_without_tcgcsv	6b0830716685a37424506488	the official catalog has the Weekly Play printing P26 #278 Qui-Gon Jinn - Unwavering Belief; TCGplayer lists no product numbered 278 and no Weekly Play product of that card (checked 2026-12-31)
-keyword_missing	5683908835	Count Dooku - Face of the Confederacy: the deployed side prints Overwhelm, but the card site's keyword lists for both sides name only Exploit (checked 2026-12-31)
-keyword_missing	8777351722	Anakin Skywalker - What it Takes to Win: the deployed side prints Overwhelm, but the card site's keyword lists for both sides name nothing (checked 2026-12-31)
+keyword_missing	n:countdookufaceoftheconfederacy	Count Dooku - Face of the Confederacy: the deployed side prints Overwhelm, but the card site's keyword lists for both sides name only Exploit (checked 2026-12-31)
+keyword_missing	n:anakinskywalkerwhatittakestowin	Anakin Skywalker - What it Takes to Win: the deployed side prints Overwhelm, but the card site's keyword lists for both sides name nothing (checked 2026-12-31)

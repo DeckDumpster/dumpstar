@@ -866,10 +866,30 @@ pub fn join_with(
             listed.entry(only.product.product_id).or_default().push(pr);
         }
     }
+    let group_products: BTreeMap<i64, &ProductRecord> =
+        products.iter().map(|p| (p.product_id, p)).collect();
     for (product, prs) in &listed {
         let mut per: BTreeMap<Vec<String>, Vec<&OfficialPrinting>> = BTreeMap::new();
         for pr in prs {
             per.entry(sub_types_of(*product, pr)).or_default().push(pr);
+        }
+        // TCGplayer numbers some prize products with the official collector
+        // number; where that names one of the claimants, it is that printing.
+        // An `N/total` number counts within the group, and settles nothing.
+        let number = group_products
+            .get(product)
+            .and_then(|p| p.number.as_deref())
+            .filter(|n| !n.contains('/'))
+            .map(norm_number);
+        for claimants in per.values_mut().filter(|v| v.len() > 1) {
+            let numbered: Vec<&OfficialPrinting> = claimants
+                .iter()
+                .copied()
+                .filter(|p| number == Some(norm_number(&p.number)))
+                .collect();
+            if numbered.len() == 1 {
+                *claimants = numbered;
+            }
         }
         if per.values().any(|v| v.len() > 1) {
             if ambiguous.insert(*product) {
@@ -1123,5 +1143,50 @@ mod tests {
         );
         assert_eq!(j.links.len(), 1);
         assert!(j.alarms.is_empty(), "{:?}", j.alarms);
+    }
+
+    /// A prize product numbered with a claimant's collector number is that
+    /// claimant's; an `N/total` number counts within the group and is not.
+    #[test_id(teq2hw5)]
+    #[test]
+    fn a_product_two_printings_claim_by_name_goes_to_the_one_its_number_names() {
+        let groups = BTreeMap::from([(
+            1,
+            GroupInfo {
+                set_code: "*".into(),
+                kind: GroupKind::Promo,
+                variants: vec![],
+            },
+        )]);
+        let prize = |uid: &str, number: &str, variant: &str| OfficialPrinting {
+            set_code: "P25".into(),
+            number: number.into(),
+            variant: variant.into(),
+            variant_code: String::new(),
+            ..printing(uid, "")
+        };
+        let printings = [
+            prize("pack", "87", "GC Event Pack"),
+            prize("top8", "146", "SQ Top 8"),
+        ];
+        let product = |number: &str| ProductRecord {
+            product_id: 77,
+            group_id: 1,
+            name: "Senator Chuchi".into(),
+            number: Some(number.into()),
+        };
+
+        let j = join(&printings, &[product("87")], &groups, &BTreeMap::new());
+        assert!(
+            j.links.iter().all(|l| l.printing_id == "pack"),
+            "{:?}",
+            j.links
+        );
+        assert!(!j.links.is_empty());
+        assert!(j.alarms.is_empty(), "{:?}", j.alarms);
+
+        let j = join(&printings, &[product("87/100")], &groups, &BTreeMap::new());
+        assert!(j.links.is_empty(), "{:?}", j.links);
+        assert!(j.alarms.iter().any(|a| a.kind == "ambiguous_tcgcsv"));
     }
 }

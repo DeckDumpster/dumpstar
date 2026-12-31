@@ -1519,6 +1519,49 @@ fn an_image_of_another_card_and_a_wrong_group_are_alarmed() {
     let grp = check::wrong_group(c.conn()).unwrap();
     assert_eq!(grp.len(), 1, "{grp:?}");
     assert_eq!(grp[0].kind, "wrong_group");
+    drop(c);
+
+    // The card list's addresses are percent-encoded and drop the name's
+    // apostrophe or slash; a shorter card name sits inside each of these.
+    let w = Catalog::open_writer(&e.db).unwrap();
+    let scan = |number: &str, name: &str, stem: &str| {
+        let id = uid_of(w.conn(), "SOR", number, "Standard", "Normal");
+        w.conn()
+            .execute(
+                "UPDATE cards SET name=?2 WHERE card_id=
+                   (SELECT card_id FROM printings WHERE printing_id=?1)",
+                [&id, name],
+            )
+            .unwrap();
+        w.conn()
+            .execute(
+                "UPDATE printings SET image_url=?2 WHERE printing_id=?1",
+                [
+                    &id,
+                    &format!("https://x/0001_SWH01_CVXUX_{stem}_EN-400x557.webp"),
+                ],
+            )
+            .unwrap();
+        id
+    };
+    scan("1", "Snowtrooper", "Snowtrooper");
+    scan("2", "Disciples' Devotion", "Disciples%20Devotion");
+    scan(
+        "3",
+        "Scout/Snowtrooper Lieutenant",
+        "ScoutSnowtrooper%20Lieutenant",
+    );
+    let before: Vec<String> = check::image_wrong_card(w.conn())
+        .unwrap()
+        .into_iter()
+        .map(|a| a.key)
+        .collect();
+    assert_eq!(before, [img[0].key.clone()]);
+    // One that names another card still alarms.
+    let wrong = scan("4", "Devotion", "ScoutSnowtrooper%20Lieutenant");
+    let after = check::image_wrong_card(w.conn()).unwrap();
+    assert_eq!(after.len(), 2, "{after:?}");
+    assert!(after.iter().any(|a| a.key == wrong), "{after:?}");
 }
 
 #[test_id(tc0pfc2)]

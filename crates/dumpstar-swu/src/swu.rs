@@ -1,5 +1,5 @@
 //! The two live upstream adapters over [`CatalogSource`]: the official API
-//! (a catalog crawl, at most one a day, incremental by `updatedAt`) and tcgcsv
+//! (a catalog crawl, at most one a day, whole each time) and tcgcsv
 //! (prices, once per tcgcsv refresh). They only fetch: every response is
 //! landed verbatim before [`crate::apply`] parses it.
 //!
@@ -7,15 +7,22 @@
 //! step runs payloads in order, so a crash half way leaves the marker unwritten
 //! and the next run starts again from the old point.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
+use crate::card_database;
 use crate::error::{CatalogError, Result};
 use crate::fetch::Fetch;
 use crate::official;
 use crate::source::{CatalogSource, RawPayload};
 use crate::tcgcsv::{self, CATEGORY};
 
-pub const OFFICIAL_BASE: &str = "https://admin.starwarsunlimited.com";
+/// The API the public card page itself reads.
+pub const OFFICIAL_BASE: &str = "https://back.starwarsunlimited.com";
+/// Where the official API was until 2026-12-14: only landed nights are read
+/// from it, by URL.
+pub const LEGACY_OFFICIAL_BASE: &str = "https://admin.starwarsunlimited.com";
 pub const TCGCSV_BASE: &str = "https://tcgcsv.com";
 
 pub const SRC_OFFICIAL: &str = "official";
@@ -35,28 +42,51 @@ pub struct CrawlMarker {
     pub crawled_on: String,
 }
 
+/// Which of the official API's two card lists a crawl asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfficialRoute {
+    /// The public list the card page reads.
+    CardList,
+    /// The old `/api/cards`, for replaying a night landed from it.
+    Legacy,
+}
+
+/// Records per page of each of the card list's three groups.
+pub const CARD_LIST_PAGE_SIZE: u32 = 500;
+
 pub struct OfficialSource<'a> {
     pub http: &'a dyn Fetch,
     pub base: String,
-    /// Resume point: the largest `updatedAt` a finished crawl saw.
-    pub since: Option<String>,
+    pub route: OfficialRoute,
     pub crawled_on: Option<String>,
     /// Today, UTC, `YYYY-MM-DD`.
     pub today: String,
 }
 
 impl OfficialSource<'_> {
-    pub fn page_url(&self, page: u32) -> String {
-        let mut u = format!(
-            "{}/api/cards?locale=en&pagination[pageSize]={}&pagination[page]={page}&sort[0]=id:asc\
-             &populate[0]=expansion&populate[1]=variantTypes&populate[2]=rarity",
-            self.base.trim_end_matches('/'),
-            official::PAGE_SIZE
-        );
-        if let Some(s) = &self.since {
-            u.push_str(&format!("&filters[updatedAt][$gte]={s}"));
+    fn route_url(&self) -> String {
+        let base = self.base.trim_end_matches('/');
+        match self.route {
+            OfficialRoute::CardList => format!("{base}/api/card-database/cards"),
+            OfficialRoute::Legacy => format!("{base}/api/cards"),
         }
-        u
+    }
+
+    pub fn page_url(&self, page: u32) -> String {
+        match self.route {
+            // `printingType=all`: without it the list holds one printing a card.
+            // Sorted by id, so a card added mid-crawl cannot shift the pages.
+            OfficialRoute::CardList => format!(
+                "{}?locale=en&filters%5BprintingType%5D=all&sort=id&limit={CARD_LIST_PAGE_SIZE}&page={page}",
+                self.route_url()
+            ),
+            OfficialRoute::Legacy => format!(
+                "{}?locale=en&pagination[pageSize]={}&pagination[page]={page}&sort[0]=id:asc\
+                 &populate[0]=expansion&populate[1]=variantTypes&populate[2]=rarity",
+                self.route_url(),
+                official::PAGE_SIZE
+            ),
+        }
     }
 }
 
@@ -66,12 +96,19 @@ impl CatalogSource for OfficialSource<'_> {
             return Ok(vec![]);
         }
         let mut out = Vec::new();
-        let mut max = self.since.clone();
+        let mut max: Option<String> = None;
+        let mut uids = BTreeSet::new();
+        let mut new_ids = Vec::new();
         let mut page = 1;
         loop {
             let url = self.page_url(page);
             let bytes = self.http.get(&url)?;
             let parsed = official::parse_page(&bytes)?;
+            if self.route == OfficialRoute::CardList {
+                let root = serde_json::from_slice(&bytes)?;
+                uids.extend(card_database::card_uids(&root));
+                new_ids.extend(card_database::new_ids(&root));
+            }
             if let Some(u) = parsed.max_updated_at
                 && max.as_ref().is_none_or(|m| &u > m)
             {
@@ -89,13 +126,20 @@ impl CatalogSource for OfficialSource<'_> {
             }
             page += 1;
         }
+        // A printing with no `cardUid` is stored under the list's own id, which
+        // must not name a printing that already has one.
+        if let Some(id) = new_ids.iter().find(|id| uids.contains(*id)) {
+            return Err(CatalogError::Source(format!(
+                "refusing the crawl: the new id {id} is another printing's cardUid"
+            )));
+        }
         let marker = CrawlMarker {
             updated_since: max,
             crawled_on: self.today.clone(),
         };
         out.push(RawPayload {
             source: SRC_OFFICIAL_CRAWL.into(),
-            url: format!("{}/api/cards#crawl", self.base.trim_end_matches('/')),
+            url: format!("{}#crawl", self.route_url()),
             bytes: serde_json::to_vec(&marker)?,
             as_of: Some(self.today.clone()),
         });

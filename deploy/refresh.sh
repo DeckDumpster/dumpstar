@@ -74,7 +74,7 @@
 #
 # ── EXIT STATUS IS THE COMMAND'S, UNCHANGED ─────────────────────────────────
 #   0  every upstream was fetched and the bytes are in raw/
-#   2  PARTIAL: the pokemontcg.io tail gave up, TCGCSV landed (see below)
+#   2  PARTIAL: the official card list failed, TCGCSV landed (see below)
 #   1  it did not run, or it failed
 set -euo pipefail
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -257,25 +257,15 @@ podman run --rm --pull=never \
     tee "$LOG" || RC=$?
 OUT="$(cat "$LOG")"
 
-# Exit 2 is PARTIAL, not failed (pd-nons, crates/dumpstar-cli/src/data.rs): the
-# pokemontcg.io tail ran out of retries, the run carried on, and TCGCSV — the
-# perishable half — was fetched and landed. The set list is as old as the last
-# run that finished one.
+# Exit 2 is PARTIAL, not failed (crates/dumpstar-cli/src/data.rs): the official
+# card list failed, the run carried on, and TCGCSV — the perishable half — was
+# fetched and landed. The card list is as old as the last run that finished one.
 #
-# That status deliberately pages, and the reasoning in dumpstar-refresh.service is
-# right about the danger: a set list that silently stops advancing is a failure
-# nothing else on this box would report. It is wrong about the threshold. ONE
-# night of upstream 502s is not a silent stall, it is Tuesday — pokemontcg.io
-# returned 502 on 2026-08-15 and the page arrived at 06:05 with nothing for Ryan
-# to do about someone else's API. Pages like that are why he told me on
-# 2026-08-16 he had started ignoring the channel, which is what let a genuine
-# outage pass unnoticed.
-#
-# So the signal is kept and the threshold moved to where the original argument
-# actually pointed: PERSISTENCE. A partial run is tolerated while a recent one
-# succeeded, and pages once the set list has really stopped advancing. The marker
-# lives on the data volume beside .backup-last-ok, so it survives redeploys and
-# needs no new state anywhere.
+# A list that silently stops advancing is a failure nothing else on this box
+# would report, but one bad night from somebody else's API is not one. So a
+# partial run is tolerated while a recent run succeeded, and pages once the list
+# has really stopped advancing. The marker lives on the data volume beside
+# .backup-last-ok, so it survives redeploys.
 # `DATA` is a volume NAME; the marker needs the host path it resolves to. Empty
 # if the volume is gone, and every use below is guarded — a missing marker
 # location must not decide whether a real stall pages.
@@ -293,24 +283,28 @@ if [ "$RC" -eq 2 ]; then
     STALL_H=$(( ( $(date +%s) - LAST_OK ) / 3600 ))
 
     if [ "$LAST_OK" -gt 0 ] && [ "$STALL_H" -lt "$PARTIAL_TOLERANCE_HOURS" ]; then
-        echo "refresh: PARTIAL — the pokemontcg.io tail failed, prices and products were landed (${INSTANCE})."
-        echo "  The set list last advanced ${STALL_H}h ago, inside the ${PARTIAL_TOLERANCE_HOURS}h tolerance — not paging."
+        echo "refresh: PARTIAL — the official card list failed; TCGCSV prices and products were landed (${INSTANCE})."
+        echo "  The card list last advanced ${STALL_H}h ago, inside the ${PARTIAL_TOLERANCE_HOURS}h tolerance — not paging."
         echo "  If this keeps up it WILL page: that is the stall the status exists to catch."
         exit 0
     fi
 
     if [ "$LAST_OK" -eq 0 ]; then
-        echo "refresh: FAILED — the pokemontcg.io tail failed and no previous run is on record as having finished one (${INSTANCE})." >&2
-        echo "  Nothing establishes that the set list was ever current, so this is not treated as a transient." >&2
+        echo "refresh: FAILED — the official card list failed (TCGCSV was landed) and no previous run is on record as having read it (${INSTANCE})." >&2
+        echo "  Nothing establishes that the card list was ever current, so this is not treated as a transient." >&2
     else
-        echo "refresh: FAILED — the set list has not advanced in ${STALL_H}h (tolerance ${PARTIAL_TOLERANCE_HOURS}h) (${INSTANCE})." >&2
-        echo "  Prices are still being landed; it is the pokemontcg.io tail that has stopped. This is the persistent stall, not one bad night." >&2
+        echo "refresh: FAILED — the official card list has not advanced in ${STALL_H}h (tolerance ${PARTIAL_TOLERANCE_HOURS}h) (${INSTANCE})." >&2
+        echo "  TCGCSV prices are still being landed. This is the persistent stall, not one bad night." >&2
     fi
     exit 2
 fi
 
+# The run names each source that failed and, per dataset, how many parts it
+# wrote to raw/; a failure message repeats both rather than guessing.
 if [ "$RC" -ne 0 ]; then
-    echo "refresh: FAILED — nothing was landed (${INSTANCE})" >&2
+    FAILED="$(sed -n 's/^refresh source failed: \([a-z]*\):.*/\1/p' <<<"$OUT" | paste -sd, -)"
+    LANDED="$(sed -n 's/^  raw: \([^ ]*\) — \([1-9][0-9]*\) part.*/\1 (\2)/p' <<<"$OUT" | paste -sd, -)"
+    echo "refresh: FAILED — ${FAILED:+source failed: ${FAILED}; }${LANDED:+landed, parts per dataset: }${LANDED:-nothing was landed} (${INSTANCE})" >&2
     exit "$RC"
 fi
 

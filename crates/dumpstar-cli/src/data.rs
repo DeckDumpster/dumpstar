@@ -95,6 +95,10 @@ fn backfill_value_history(args: RefreshArgs) -> anyhow::Result<()> {
 /// Exit status: 0 when every upstream was acquired and landed, 1 when the run
 /// failed. A TCGCSV pull that fails costs a day's prices permanently, so there
 /// is no partial outcome.
+/// `data refresh` landed TCGCSV but not the official card list;
+/// deploy/refresh.sh tolerates that for a while before it pages.
+const EXIT_PARTIAL: i32 = 2;
+
 fn refresh(args: RefreshCmdArgs) -> anyhow::Result<()> {
     let db_path = match args.common.db {
         Some(p) => p,
@@ -117,7 +121,7 @@ fn refresh(args: RefreshCmdArgs) -> anyhow::Result<()> {
         .map(std::path::Path::to_path_buf)
         .unwrap_or_else(|| std::path::PathBuf::from("."));
 
-    dumpstar_derive::land(&dumpstar_derive::Options {
+    let report = dumpstar_derive::land(&dumpstar_derive::Options {
         clock,
         data_dir: &data_dir,
         landing: Some(landing),
@@ -127,6 +131,10 @@ fn refresh(args: RefreshCmdArgs) -> anyhow::Result<()> {
         replay: None,
     })?;
 
+    if let Some(e) = report.official_failed {
+        eprintln!("Refresh partial: TCGCSV landed; the official card list did not: {e}");
+        std::process::exit(EXIT_PARTIAL);
+    }
     println!(
         "Refresh complete: landed, not derived. The catalog is built by dumpstar-lake-derive."
     );
@@ -163,7 +171,9 @@ mod raw_coverage {
     fn route(target: &str, _n: usize) -> Reply {
         let path = target.split('?').next().unwrap_or(target);
         match path {
-            "/api/cards" => Reply::ok(r#"{"data":[],"meta":{"pagination":{"pageCount":1}}}"#),
+            "/api/card-database/cards" => {
+                Reply::ok(r#"{"data":[],"meta":{"pagination":{"pageCount":1}}}"#)
+            }
             "/last-updated.txt" => Reply::ok("2026-09-19T20:05:44+0000"),
             "/tcgplayer/79/groups" => Reply::ok(GROUPS),
             p if p.ends_with("/products") || p.ends_with("/prices") => Reply::ok(EMPTY),

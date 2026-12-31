@@ -45,3 +45,9 @@ Added 2026-10-15 by sp-9uiu2z (TCGplayer ids for every printing TCGplayer sells)
 | tcgcsv-{jtl-23956,lof-24279,sec-24387,law-24572,ash-24660,hmw-24812}-products.json.gz | https://tcgcsv.com/tcgplayer/79/{groupId}/products | the six main sets' full product lists, `extendedData` cut to Number, Rarity and CardType and the description/image fields dropped. TCGplayer lists each foil, Prestige, Serialized and Gold printing as a product of its own (`(Foil)`, `(Hyperspace Foil)`, `(Prestige Foil)`, `(Serialized) (Rose Gold)`) with a number that is not the collector number, and a Costco exclusive (719791, Leia Organa - Vigilant for Danger) under the Ashes of the Empire group |
 | tcgcsv-ash-24660-prices.json.gz | https://tcgcsv.com/tcgplayer/79/24660/prices | Ashes of the Empire prices, 2026-10-15 retrieval; 719791 quotes `Foil` market 10.38 |
 | official-trim-{JTL,LOF,SEC,LAW,ASH,HMW,CST}.json.gz | https://admin.starwarsunlimited.com/api/cards?...filters[expansion][code][$eq]={set} | every official entry of the set, cut to the attributes the parser reads (title, subtitle, cardNumber, cardUid, serialCode, cardId, updatedAt, expansion, variantTypes, rarity, type), in one page each; `meta.pagination.pageCount` is 7, the number of files |
+
+Added 2026-12-30 by sp-2dego1, retrieved with User-Agent `dumpstar-swu/0.1 (+https://star.dumpster.cards)`:
+
+| File | source_url | Shows |
+|---|---|---|
+| card-list-trim.json.gz | https://back.starwarsunlimited.com/api/card-database/cards?locale=en&filters[printingType]=all&sort=id&limit=500 | the public card list the card page reads (`/api/cards` there answers 403): 12 records picked from its 20 pages into one, heavy fields dropped (icons, logos, game formats, search copies, image sizes but `w400`). `legacyUid` = old `cardUid`, `oldSerialID` = old `serialCode`; printings made after the move have neither |

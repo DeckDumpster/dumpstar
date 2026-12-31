@@ -67,7 +67,9 @@ use dumpstar_swu::CatalogError;
 use dumpstar_swu::apply::apply;
 use dumpstar_swu::fetch::{Fetch, USER_AGENT};
 use dumpstar_swu::landing::{Provenance, sha256_hex};
-use dumpstar_swu::swu::{OFFICIAL_BASE, OfficialSource, TCGCSV_BASE, TcgcsvSource};
+use dumpstar_swu::swu::{
+    LEGACY_OFFICIAL_BASE, OFFICIAL_BASE, OfficialRoute, OfficialSource, TCGCSV_BASE, TcgcsvSource,
+};
 use dumpstar_swu::{Catalog, CatalogSource};
 use dumpster_kit_lake::{Dataset, PartFormat, RawLanding, Source};
 use dumpster_kit_lakehouse::partition::{Incomplete, Need, Requirement, Requirements};
@@ -193,6 +195,8 @@ pub struct Report {
     /// Pictures stored into the data directory this run (set art, then sealed
     /// products); empty when the partition held no pictures.
     pub pictures: Pictures,
+    /// [`land`] only: why the official crawl failed, when TCGCSV did not.
+    pub official_failed: Option<String>,
 }
 
 /// What replaying a partition's pictures into the data directory did.
@@ -348,6 +352,39 @@ fn origins() -> (String, String) {
     )
 }
 
+fn legacy_base() -> String {
+    upstream::base_url(upstream::ENV_OFFICIAL_BASE_URL, LEGACY_OFFICIAL_BASE)
+}
+
+/// Whether `conn` has ever had a page of the old official API applied. A catalog
+/// that has not (built from nothing) lacks what only that API served: the old
+/// card ids, upgrade stats, artists and token cards.
+pub fn holds_legacy_official(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.prepare(
+        "SELECT 1 FROM applied_payloads WHERE source = 'official' AND url LIKE '%/api/cards?%'",
+    )?
+    .exists([])
+}
+
+/// Apply the official pages of the night `options` replays, which was landed
+/// from the old API, and nothing else of it.
+pub fn seed_legacy_official(conn: &mut Connection, options: &Options<'_>) -> anyhow::Result<()> {
+    let fetch = WireFetch::new(options.wire())?;
+    let payloads = OfficialSource {
+        http: &fetch,
+        base: legacy_base(),
+        route: OfficialRoute::Legacy,
+        crawled_on: None,
+        today: options.clock.observed_date().to_string(),
+    }
+    .fetch()?;
+    let owned = std::mem::replace(conn, Connection::open_in_memory()?);
+    let mut catalog = Catalog::from_connection(owned);
+    let result = apply_all(&mut catalog, options, &payloads);
+    *conn = catalog.into_connection();
+    result.map(|_| ())
+}
+
 /// The payloads of one night, in apply order: the official crawl (its pages,
 /// then the crawl marker) when `official`, then TCGCSV (groups, then each
 /// group's products and prices, then the stamp).
@@ -366,14 +403,19 @@ fn payloads(
     // The apply order of the online job this replaced: cards, then prices.
     if official {
         println!("Replaying the official card pages...");
-        match (OfficialSource {
-            http: &fetch,
-            base: official_base,
-            since: None,
-            crawled_on: None,
-            today: options.clock.observed_date().to_string(),
-        })
-        .fetch()
+        let crawl = |base: String, route| {
+            OfficialSource {
+                http: &fetch,
+                base,
+                route,
+                crawled_on: None,
+                today: options.clock.observed_date().to_string(),
+            }
+            .fetch()
+        };
+        // A night landed from the old API holds that API's URLs.
+        match crawl(official_base, OfficialRoute::CardList)
+            .or_else(|e| crawl(legacy_base(), OfficialRoute::Legacy).map_err(|_| e))
         {
             Ok(p) => out.extend(p),
             Err(e) => official_err = Some(anyhow::Error::new(e)),
@@ -553,8 +595,11 @@ fn apply_all(
 /// The bracket is finalised once, over both halves: the run fails if either
 /// did, but both are attempted, because the TCGCSV prices are the half a night
 /// cannot lose.
+///
+/// An official crawl that fails while TCGCSV lands whole is not an error: it is
+/// reported in [`Report::official_failed`].
 pub fn land(options: &Options<'_>) -> anyhow::Result<Report> {
-    let report = Report::default();
+    let mut report = Report::default();
     let (official_base, tcgcsv_base) = origins();
     let fetch = WireFetch::new(options.wire())?;
 
@@ -572,7 +617,7 @@ pub fn land(options: &Options<'_>) -> anyhow::Result<Report> {
     let official = (OfficialSource {
         http: &fetch,
         base: official_base,
-        since: None,
+        route: OfficialRoute::CardList,
         crawled_on: None,
         today: options.clock.observed_date().to_string(),
     })
@@ -587,23 +632,36 @@ pub fn land(options: &Options<'_>) -> anyhow::Result<Report> {
         )?;
     }
 
+    for (source, error) in [
+        ("tcgcsv", tcgcsv.as_ref().err()),
+        ("official", official.as_ref().err()),
+    ] {
+        // deploy/refresh.sh reads these lines to say which source failed.
+        if let Some(e) = error {
+            println!("refresh source failed: {source}: {e:#}");
+        }
+    }
     if let Some(landing) = &options.landing {
         // A dead official API must not cost the night's prices, and a landing
         // zone only says so if the official crawl is the ONLY thing marked
         // short. `finalize` marks a dataset incomplete when it recorded a failure
-        // of its own, so a failed official fetch does exactly that without an
-        // error being passed (which would mark every dataset of the run short).
-        // An official error with no failure recorded — a page that fetched and
-        // would not parse — leaves a partial prefix that reads as whole, so that
-        // one is passed and poisons the night, loudly.
-        let recorded = landing.manifests().iter().any(|m| {
-            m.source == OFFICIAL.as_str() && m.dataset == CARDS.as_str() && !m.failures.is_empty()
-        });
-        let official_poisons = official.as_ref().err().filter(|_| !recorded);
-        finalize_landing(landing, tcgcsv.as_ref().err().or(official_poisons))?;
+        // of its own, so an official error with none recorded (a page that
+        // fetched and would not parse, leaving a prefix that reads as whole) is
+        // recorded here rather than passed, which would mark every dataset.
+        if let Err(e) = &official {
+            let recorded = landing.manifests().iter().any(|m| {
+                m.source == OFFICIAL.as_str()
+                    && m.dataset == CARDS.as_str()
+                    && !m.failures.is_empty()
+            });
+            if !recorded {
+                landing.record_failure(OFFICIAL, CARDS, OFFICIAL_BASE, None, &format!("{e:#}"))?;
+            }
+        }
+        finalize_landing(landing, tcgcsv.as_ref().err())?;
     }
     tcgcsv?;
-    official?;
+    report.official_failed = official.err().map(|e| format!("{e:#}"));
     Ok(report)
 }
 

@@ -224,6 +224,10 @@ fn shared(args: SharedArgs) -> anyhow::Result<()> {
     println!("Opening shared catalog at {}", db_path.display());
     let mut conn = dumpstar_db::open_shared(&db_path)?;
 
+    if official && !dumpstar_derive::holds_legacy_official(&conn)? {
+        seed_from_legacy(&mut conn, &args.ingest_date, &data_dir)?;
+    }
+
     let report = dumpstar_derive::derive_with(
         &mut conn,
         &dumpstar_derive::Options {
@@ -291,6 +295,62 @@ fn shared(args: SharedArgs) -> anyhow::Result<()> {
         drop(conn);
         std::process::exit(EXIT_PARTIAL);
     }
+    Ok(())
+}
+
+/// The last night the old official API was landed; its host was gone the next.
+const LAST_LEGACY_LANDING: &str = "2026-12-14";
+
+/// How far before [`LAST_LEGACY_LANDING`] a whole landing is looked for.
+const LEGACY_LOOKBACK_DAYS: u64 = 14;
+
+/// Build what only the old API served into a catalog that has never read it,
+/// from the newest whole landing of that API no later than `ingest_date`.
+fn seed_from_legacy(
+    conn: &mut rusqlite::Connection,
+    ingest_date: &str,
+    data_dir: &std::path::Path,
+) -> anyhow::Result<()> {
+    let zone = dumpster_kit_lake::open_reader(&LakeEnv::new(dumpstar_db::app::app()))?;
+    let day = |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d");
+    let newest = day(LAST_LEGACY_LANDING)?.min(day(ingest_date)?);
+    for back in 0..=LEGACY_LOOKBACK_DAYS {
+        let date = (newest - chrono::Days::new(back)).to_string();
+        let plan = match partition::choose(&zone, &date, &dumpstar_derive::OFFICIAL_TABLE) {
+            Ok(p) if !p.chosen.is_empty() => p,
+            _ => continue,
+        };
+        // The night being derived may itself be a card-list night.
+        let legacy = plan
+            .chosen
+            .iter()
+            .flat_map(|c| &c.run.manifest.parts)
+            .all(|p| p.url.contains("/api/cards?"));
+        if !legacy {
+            continue;
+        }
+        let clock = partition::clock_of(&plan.chosen, &date)?;
+        let replay = Arc::new(replay::Replay(
+            dumpster_kit_lakehouse::replay::RawReplay::new(
+                dumpster_kit_lake::open_reader(&LakeEnv::new(dumpstar_db::app::app()))?,
+                &plan.chosen,
+            )?,
+        ));
+        println!("This catalog has never read the old official API; seeding it from {date}");
+        return dumpstar_derive::seed_legacy_official(
+            conn,
+            &dumpstar_derive::Options {
+                clock,
+                data_dir,
+                landing: None,
+                replay: Some(replay as Arc<dyn dumpstar_ingest::landing::ReplaySource>),
+            },
+        );
+    }
+    eprintln!(
+        "!! no landing of the old official API within {LEGACY_LOOKBACK_DAYS} days of {newest}: \
+         cards are stored without the old ids, upgrade stats, artists and token cards"
+    );
     Ok(())
 }
 

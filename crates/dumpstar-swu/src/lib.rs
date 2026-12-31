@@ -19,6 +19,7 @@ extern crate spira_test_id;
 
 pub mod apply;
 pub mod art;
+pub mod card_database;
 mod catalog;
 pub mod check;
 pub mod crosswalk;
@@ -29,6 +30,7 @@ pub mod formats;
 pub mod game;
 pub mod images;
 pub mod job;
+mod keep;
 pub mod landing;
 pub mod mechanics;
 pub mod official;

@@ -136,7 +136,9 @@ fn start_upstream(script: Arc<Script>) -> FakeUpstream {
             // The official crawl: one empty page. These tests are about the
             // landing and replay machinery; `catalog_from_lake.rs` carries the
             // real catalog through it.
-            ["api", "cards"] => Reply::ok(r#"{"data":[],"meta":{"pagination":{"pageCount":1}}}"#),
+            ["api", "card-database", "cards"] => {
+                Reply::ok(r#"{"data":[],"meta":{"pagination":{"pageCount":1}}}"#)
+            }
             // The stamp's day moves with the script's day, as tcgcsv's does.
             ["last-updated.txt"] => Reply::ok(format!("2026-08-{:02}T20:05:44+0000", 9 + day)),
             ["tcgplayer", _, "groups"] => Reply::ok(GROUPS),

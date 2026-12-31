@@ -54,7 +54,7 @@ impl Game for Swu {
         vec![
             Source {
                 name: SRC_OFFICIAL.into(),
-                location: format!("{OFFICIAL_BASE}/api/cards"),
+                location: format!("{OFFICIAL_BASE}/api/card-database/cards"),
             },
             Source {
                 name: SOURCE_TCGCSV.into(),

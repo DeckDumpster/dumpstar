@@ -104,7 +104,7 @@ that genuinely cuts a run short — a TCGCSV failure still stops the acquisition
 and still marks the whole invocation incomplete.
 
 **Nothing in `raw/` is parsed.** The bytes stored are the bytes received,
-zstd-compressed and otherwise untouched. `_manifest.json` itself is
+with any gzip the transfer used undone, zstd-compressed and otherwise untouched. `_manifest.json` itself is
 uncompressed — it is the file you open when a refresh looks wrong, and
 needing a decompressor first is friction at the wrong moment.
 

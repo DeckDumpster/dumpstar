@@ -31,3 +31,5 @@ MV26,Retail & Partner Exclusives,SWU product line as listed on starwarsunlimited
 SHDP,Weekly Play Promos,SWU product line as listed on starwarsunlimited.com / Fantasy Flight Games product pages; declared by hand because the official API states no category
 TWIP,Weekly Play Promos,SWU product line as listed on starwarsunlimited.com / Fantasy Flight Games product pages; declared by hand because the official API states no category
 IC27,Standalone Products,SWU product line as listed on starwarsunlimited.com / Fantasy Flight Games product pages; declared by hand because the official API states no category
+SKY,Main Expansions,SWU public card list (starwarsunlimited.com): set SKY importId SWH10
+G26,Retail & Partner Exclusives,SWU public card list (starwarsunlimited.com): set G26 importId SWHA029

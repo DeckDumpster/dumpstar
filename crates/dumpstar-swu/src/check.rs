@@ -5,7 +5,7 @@
 
 use chrono::{DateTime, Duration, NaiveDate, Timelike, Utc};
 use percent_encoding::percent_decode_str;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::crosswalk::PRICED_VARIANTS;
 use crate::error::Result;
@@ -840,7 +840,8 @@ pub struct Report {
 
 /// Rows of `accepted_alarms.tsv`: `kind`, `key`, `reason`. A row accepts the one
 /// alarm of that kind and key and nothing else; a new key alarms until someone
-/// has read it and added a row (or fixed the data).
+/// has read it and added a row (or fixed the data). A row on a card may key it
+/// `n:<name and subtitle>`, which holds whichever id the catalog has for it.
 pub fn accepted_table() -> Vec<(String, String, String)> {
     include_str!("accepted_alarms.tsv")
         .lines()
@@ -854,6 +855,21 @@ pub fn accepted_table() -> Vec<(String, String, String)> {
             ))
         })
         .collect()
+}
+
+/// The `n:` id of the card stored under `card_id`, from its name and subtitle.
+fn name_id(conn: &Connection, card_id: &str) -> Result<Option<String>> {
+    let card: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT name, subtitle FROM cards WHERE card_id = ?1",
+            [card_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(card.map(|(name, subtitle)| {
+        let key = crate::crosswalk::name_key(&format!("{name}{}", subtitle.unwrap_or_default()));
+        format!("{}{key}", crate::official::PLACEHOLDER)
+    }))
 }
 
 /// The alarms expected of a set whose release date is still ahead, as
@@ -929,9 +945,12 @@ pub fn run_report(conn: &Connection, now: DateTime<Utc>) -> Result<Report> {
     for a in all {
         if a.severity != "alarm" {
             report.info.push(a);
-        } else if let Some((_, _, why)) = table
+            continue;
+        }
+        let by_name = name_id(conn, &a.key)?;
+        if let Some((_, _, why)) = table
             .iter()
-            .find(|(k, key, _)| *k == a.kind && *key == a.key)
+            .find(|(k, key, _)| *k == a.kind && (*key == a.key || Some(key) == by_name.as_ref()))
         {
             report.accepted.push((a, why.clone()));
         } else if let Some((_, _, why)) = unreleased

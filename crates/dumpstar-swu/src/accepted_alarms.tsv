@@ -2,10 +2,6 @@
 # A row accepts exactly one alarm (sp-h41oq8); a key not listed here alarms until it is
 # read, fixed in the importer or added here with its reason. Keys are TCGplayer product ids,
 # official printing ids, or card ids.
-ambiguous_tcgcsv	626519	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	628495	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	646471	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	646495	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	657031	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	657032	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	657033	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
@@ -21,14 +17,6 @@ ambiguous_tcgcsv	657042	TCGplayer sells one product for several official printin
 ambiguous_tcgcsv	657056	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	657062	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	657067	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	664552	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	664553	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	664717	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	672365	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	672366	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	672367	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	672368	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
-ambiguous_tcgcsv	686690	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	714429	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	714431	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
 ambiguous_tcgcsv	714432	TCGplayer sells one product for several official printings of the same card (a prize wall, event pack or judge run of one card); nothing tells the printings apart, so the join links none rather than guess
@@ -245,3 +233,8 @@ wrong_group	9529327525	official files this Season 1 prize printing under its P26
 wrong_group	9556853623	official files this Season 1 prize printing under its P26 number; TCGplayer sells it in the Season 1 group (24487), and its number and name match the product exactly
 wrong_group	9938796652	official files this Season 1 prize printing under its P26 number; TCGplayer sells it in the Season 1 group (24487), and its number and name match the product exactly
 wrong_group	9994988097	official files this Season 1 prize printing under its P26 number; TCGplayer sells it in the Season 1 group (24487), and its number and name match the product exactly
+official_without_tcgcsv	6b0830716685a37424506478	the official catalog has the Weekly Play printing P26 #276 Open Fire; TCGplayer lists no product numbered 276 and no Weekly Play product of that card (checked 2026-12-31)
+official_without_tcgcsv	6b0830716685a37424506480	the official catalog has the Weekly Play printing P26 #277 Hera Syndulla - Against the Odds; TCGplayer lists no product numbered 277 and no Weekly Play product of that card (checked 2026-12-31)
+official_without_tcgcsv	6b0830716685a37424506488	the official catalog has the Weekly Play printing P26 #278 Qui-Gon Jinn - Unwavering Belief; TCGplayer lists no product numbered 278 and no Weekly Play product of that card (checked 2026-12-31)
+keyword_missing	5683908835	Count Dooku - Face of the Confederacy: the deployed side prints Overwhelm, but the card site's keyword lists for both sides name only Exploit (checked 2026-12-31)
+keyword_missing	8777351722	Anakin Skywalker - What it Takes to Win: the deployed side prints Overwhelm, but the card site's keyword lists for both sides name nothing (checked 2026-12-31)

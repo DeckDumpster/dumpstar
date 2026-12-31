@@ -1395,6 +1395,7 @@ dependencies = [
  "dumpster-kit-tcgcsv",
  "flate2",
  "hex",
+ "percent-encoding",
  "reqwest",
  "rusqlite",
  "serde",

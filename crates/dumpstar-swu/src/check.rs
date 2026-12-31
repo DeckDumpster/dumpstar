@@ -4,6 +4,7 @@
 //! anything, which is what pages through the unit's `OnFailure=`.
 
 use chrono::{DateTime, Duration, NaiveDate, Timelike, Utc};
+use percent_encoding::percent_decode_str;
 use rusqlite::Connection;
 
 use crate::crosswalk::PRICED_VARIANTS;
@@ -765,7 +766,9 @@ pub fn image_wrong_card(conn: &Connection) -> Result<Vec<AlarmRecord>> {
         let Some(stem) = image_stem(&url) else {
             continue;
         };
-        let key = name_key(stem);
+        // The card list's addresses are percent-encoded: `%20` is a space.
+        let stem = percent_decode_str(stem).decode_utf8_lossy();
+        let key = name_key(&stem);
         if key.contains(&name_key(&name)) {
             continue;
         }
@@ -853,19 +856,40 @@ pub fn accepted_table() -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// An official printing no tcgcsv product matches, in a set that is not on sale
-/// yet: tcgcsv lists a set once it is, so the gap is expected until its release
-/// date (`official_without_tcgcsv` only; every other kind still alarms).
-fn unreleased_set_gaps(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<String>> {
+/// The alarms expected of a set whose release date is still ahead, as
+/// `(kind, key)`: tcgcsv lists a set once it is on sale, so its printings have
+/// no product yet, and the card list shows a set a few cards at a time, so its
+/// numbering has gaps. Both alarm from the release date on; every other kind
+/// alarms before it too.
+fn unreleased_set_gaps(
+    conn: &Connection,
+    now: DateTime<Utc>,
+) -> Result<Vec<(&'static str, String, &'static str)>> {
     let today = now.date_naive().to_string();
     let mut stmt = conn.prepare(
-        "SELECT p.printing_id FROM printings p JOIN sets s ON s.set_code = p.set_code
-          WHERE s.release_date > ?1",
+        "SELECT 'official_without_tcgcsv', p.printing_id FROM printings p
+           JOIN sets s ON s.set_code = p.set_code WHERE s.release_date > ?1
+         UNION ALL
+         SELECT 'standard_numbering_gap', set_code FROM sets WHERE release_date > ?1",
     )?;
-    let ids = stmt
-        .query_map([today], |r| r.get::<_, String>(0))?
+    let gaps = stmt
+        .query_map([today], |r| {
+            let key = r.get::<_, String>(1)?;
+            Ok(match r.get::<_, String>(0)?.as_str() {
+                "official_without_tcgcsv" => (
+                    "official_without_tcgcsv",
+                    key,
+                    "its set is not released yet; tcgcsv lists a set once it is",
+                ),
+                _ => (
+                    "standard_numbering_gap",
+                    key,
+                    "the set is not released yet; the card list does not show all of it",
+                ),
+            })
+        })?
         .collect::<std::result::Result<_, _>>()?;
-    Ok(ids)
+    Ok(gaps)
 }
 
 pub fn run_report(conn: &Connection, now: DateTime<Utc>) -> Result<Report> {
@@ -910,11 +934,11 @@ pub fn run_report(conn: &Connection, now: DateTime<Utc>) -> Result<Report> {
             .find(|(k, key, _)| *k == a.kind && *key == a.key)
         {
             report.accepted.push((a, why.clone()));
-        } else if a.kind == "official_without_tcgcsv" && unreleased.contains(&a.key) {
-            report.accepted.push((
-                a,
-                "its set is not released yet; tcgcsv lists a set once it is".into(),
-            ));
+        } else if let Some((_, _, why)) = unreleased
+            .iter()
+            .find(|(k, key, _)| *k == a.kind && *key == a.key)
+        {
+            report.accepted.push((a, (*why).into()));
         } else {
             report.open.push(a);
         }

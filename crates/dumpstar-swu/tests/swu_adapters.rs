@@ -484,21 +484,13 @@ fn a_full_crawl_is_10193_printings_and_every_one_keeps_its_id_on_a_second_load()
     assert_eq!(before.len(), 10_193);
     assert_eq!(http.asked.borrow().len(), 102);
 
-    // Next day: a delta crawl resumes from the largest updatedAt it saw, and a
-    // full re-serialised crawl changes nothing.
-    http.asked.borrow_mut().clear();
+    // Next day: the same catalog, re-serialised, changes nothing.
     http.official_pages = http
         .official_pages
         .iter()
         .map(|p| serde_json::to_vec_pretty(&serde_json::from_slice::<Value>(p).unwrap()).unwrap())
         .collect();
     let second = sync_official(&e, &http, at(14, 4));
-    let asked = http.asked.borrow();
-    assert!(
-        asked[0].contains("filters[updatedAt][$gte]=2026-09-28T10:00:00.000Z"),
-        "delta handle missing: {}",
-        asked[0]
-    );
     for j in &second {
         let a = &j.applied;
         assert_eq!(

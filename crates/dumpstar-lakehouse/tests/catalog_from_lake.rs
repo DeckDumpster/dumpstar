@@ -255,11 +255,11 @@ impl Harness {
     }
 
     /// The landing unit: `dumpstar data refresh`.
-    fn land(&self) -> anyhow::Result<()> {
+    fn land(&self) -> anyhow::Result<dumpstar_derive::Report> {
         self.land_on(DATE, CLOCK)
     }
 
-    fn land_on(&self, date: &str, at: &str) -> anyhow::Result<()> {
+    fn land_on(&self, date: &str, at: &str) -> anyhow::Result<dumpstar_derive::Report> {
         let _guard = self.point_env_at_upstream();
         let clock = DeriveClock::from_manifest(at, "the test's clock").unwrap();
         let landing = Arc::new(RawLanding::new(
@@ -273,7 +273,6 @@ impl Harness {
             landing: Some(landing),
             replay: None,
         })
-        .map(|_| ())
     }
 
     /// A night as it was landed before the move: the old API's pages, at their
@@ -425,9 +424,10 @@ fn the_derive_never_asks_an_upstream() {
 #[test]
 fn a_dead_official_api_still_derives_the_prices_and_exits_2() {
     let h = Harness::start(false);
+    let landed = h.land().expect("TCGCSV landed, so the run reports");
     assert!(
-        h.land().is_err(),
-        "the landing run must fail loudly when the official API is down"
+        landed.official_failed.is_some(),
+        "the landing run must say the official API is down"
     );
     let db = h.db("offline");
     let out = h.derive(&db);

@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { cardTextHtml } from '../src/lib/cardtext.js';
+import { cardTextHtml, unknownStats } from '../src/lib/cardtext.js';
 
 const manifestPath = new URL('../../data/remedial/inline-icons/manifest.json', import.meta.url);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -54,4 +54,15 @@ test('every manifest entry has its file, source URL and retrieval date', () => {
 		assert.ok(existsSync(new URL(i.file, manifestPath)), i.file);
 		assert.ok(i.alt && i.retrieved && i.source_url.endsWith(i.file), i.file);
 	}
+});
+
+test('an upgrade with no stat line says its modifier is unknown, not zero', () => {
+	assert.equal(unknownStats({ card_type: 'Upgrade', rules_text: null }).modifier, true);
+	assert.equal(
+		unknownStats({ card_type: 'Upgrade', rules_text: 'Attached unit gets +0/+3.' }).modifier,
+		false
+	);
+	assert.deepEqual(unknownStats({ card_type: 'Event' }), { power: false, hp: false, modifier: false });
+	assert.equal(unknownStats({ card_type: 'Unit', power: 0, hp: null }).power, false);
+	assert.equal(unknownStats({ card_type: 'Unit', power: 0, hp: null }).hp, true);
 });

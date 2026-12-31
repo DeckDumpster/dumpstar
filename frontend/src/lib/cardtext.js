@@ -90,3 +90,18 @@ export function cardTextHtml(styled) {
 	while (open.length) out += `</${open.pop()}>`;
 	return out;
 }
+
+/** The line an upgrade's printed power and HP modifier is written as. */
+const STAT_LINE = /^Attached unit gets [+-]\d+\/[+-]\d+\.$/m;
+
+/** Which printed values the card should have and the catalog does not: the
+ *  official card list serves no upgrade modifier for a new card.
+ *  @param {{ card_type?: string | null, power?: number | bigint | null, hp?: number | bigint | null, rules_text?: string | null }} card */
+export function unknownStats(card) {
+	const unit = card.card_type === 'Unit' || card.card_type === 'Leader';
+	return {
+		power: unit && card.power == null,
+		hp: (unit || card.card_type === 'Base') && card.hp == null,
+		modifier: card.card_type === 'Upgrade' && !STAT_LINE.test(card.rules_text ?? '')
+	};
+}

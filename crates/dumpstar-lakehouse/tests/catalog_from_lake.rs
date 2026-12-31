@@ -29,6 +29,7 @@ use std::time::Duration;
 
 use dumpstar_derive::DeriveClock;
 use dumpstar_swu::Catalog;
+use dumpstar_swu::CatalogSource;
 use dumpstar_swu::fetch::HttpFetch;
 use dumpstar_swu::job::run_once;
 use dumpstar_swu::swu::{OfficialRoute, OfficialSource, TcgcsvSource};

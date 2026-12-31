@@ -164,12 +164,7 @@ fn a_card_reads_from_the_list_as_it_did_from_the_old_api() {
         assert_eq!(b.rules_text, d.rules_text);
         assert_eq!(b.epic_action, d.epic_action);
     }
-    assert!(
-        listed
-            .alarms
-            .iter()
-            .all(|a| a.kind == "unmapped_set_category")
-    );
+    assert!(listed.alarms.is_empty(), "{:?}", listed.alarms);
 }
 
 #[test_id(tpdu5m5)]

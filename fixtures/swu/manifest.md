@@ -50,4 +50,4 @@ Added 2026-12-30 by sp-2dego1, retrieved with User-Agent `dumpstar-swu/0.1 (+htt
 
 | File | source_url | Shows |
 |---|---|---|
-| card-list-trim.json.gz | https://back.starwarsunlimited.com/api/card-database/cards?locale=en&filters[printingType]=all&sort=id&limit=500 | the public card list the card page reads (`/api/cards` there answers 403): 14 records picked from its 20 pages into one, heavy fields dropped (icons, logos, game formats, search copies, image sizes but `w400`). `legacyUid` = old `cardUid`, `oldSerialID` = old `serialCode`; printings made after the move have neither |
+| card-list-trim.json.gz | https://back.starwarsunlimited.com/api/card-database/cards?locale=en&filters[printingType]=all&sort=id&limit=500 | the public card list the card page reads (`/api/cards` there answers 403): 12 records picked from its 20 pages into one, heavy fields dropped (icons, logos, game formats, search copies, image sizes but `w400`). `legacyUid` = old `cardUid`, `oldSerialID` = old `serialCode`; printings made after the move have neither |

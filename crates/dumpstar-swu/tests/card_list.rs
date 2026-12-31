@@ -122,7 +122,8 @@ fn a_changed_remedial_file_reaches_a_page_already_applied() {
     let mut e = env();
     let page = card_list();
     e.apply(&page);
-    let categories = "SELECT set_code || ' ' || coalesce(category, '-') FROM sets ORDER BY set_code";
+    let categories =
+        "SELECT set_code || ' ' || coalesce(category, '-') FROM sets ORDER BY set_code";
     let filed = e.rows(categories);
     e.conn()
         .execute_batch(

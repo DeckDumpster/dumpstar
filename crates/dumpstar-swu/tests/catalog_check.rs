@@ -165,6 +165,54 @@ fn a_printing_tcgcsv_lacks_is_expected_only_before_its_set_is_on_sale() {
     assert!(kinds(check::run(c.conn(), release_day).unwrap()).contains(&gap));
 }
 
+#[test_id(t5fe3m5)]
+#[test]
+fn an_accepted_card_alarm_holds_under_either_of_the_cards_ids() {
+    let (_d, c) = catalog();
+    let dooku = ("Count Dooku", "Face of the Confederacy", "Overwhelm");
+    let jarjar = ("Jar Jar Binks", "Mesa Propose…", "");
+    for (id, (name, subtitle, rules)) in [
+        ("n:countdookufaceoftheconfederacy", dooku),
+        ("5683908835", dooku),
+        ("9985741271", jarjar),
+        ("other", ("Count Dooku", "Fallen Jedi", "Overwhelm")),
+    ] {
+        c.conn()
+            .execute(
+                "INSERT INTO cards (card_id, name, subtitle, rules_text) VALUES (?1, ?2, ?3, ?4)",
+                [id, name, subtitle, rules],
+            )
+            .unwrap();
+    }
+    alarm(&c, "official_unparseable_keyword", "5683908835", "alarm");
+    let now = Utc.with_ymd_and_hms(2026, 10, 22, 12, 0, 0).unwrap();
+    let r = check::run_report(c.conn(), now).unwrap();
+    let mut accepted: Vec<_> = r
+        .accepted
+        .into_iter()
+        .map(|(a, _)| (a.kind, a.key))
+        .collect();
+    accepted.sort();
+    let row = |kind: &str, key: &str| (kind.to_string(), key.to_string());
+    assert_eq!(
+        accepted,
+        [
+            row("keyword_missing", "5683908835"),
+            row("keyword_missing", "n:countdookufaceoftheconfederacy"),
+            row("truncated_subtitle", "9985741271"),
+        ]
+    );
+    let mut open = kinds(r.open);
+    open.sort();
+    assert_eq!(
+        open,
+        [
+            row("keyword_missing", "other"),
+            row("official_unparseable_keyword", "5683908835"),
+        ]
+    );
+}
+
 #[test_id(tf7yd3l)]
 #[test]
 fn the_accepted_table_names_each_alarm_once_with_a_reason() {

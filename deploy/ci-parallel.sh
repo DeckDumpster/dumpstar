@@ -221,14 +221,18 @@ _dumpstar_par_reap() {
 	# fact about ci.sh, not a property of this runner, and the next `&` added to
 	# it would be nobody's idea of a change that could break CI. Listing the
 	# gates makes it one.
-	wait -n -p pid "${!DUMPSTAR_PAR_LIVE[@]}" || frc=$?
-	# `wait -n` without a pid to report means there was nothing to wait for,
-	# which the caller's `running` counter says cannot happen. Treat it as the
-	# bug it would be rather than looping forever on it.
-	[ -n "$pid" ] || {
-		echo "dumpstar_par_run: wait -n returned no pid with ${running} gate(s) running" >&2
-		return 1
-	}
+	wait -n -p pid "${!DUMPSTAR_PAR_LIVE[@]}" 2>/dev/null || frc=$?
+	# Before bash 5.3, `wait -n` passes over a job the shell has already
+	# collected (a gate that ended while a command substitution was running),
+	# and once only those are left it returns 127 with `pid` unset. `wait <pid>`
+	# still has such a gate's status.
+	if [ -z "${pid:-}" ]; then
+		for pid in "${!DUMPSTAR_PAR_LIVE[@]}"; do
+			kill -0 "$pid" 2>/dev/null || break
+		done
+		frc=0
+		wait "$pid" || frc=$?
+	fi
 	_dumpstar_par_finish "$pid" "$frc"
 }
 

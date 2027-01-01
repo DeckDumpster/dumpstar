@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::{StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Router, middleware, routing::get};
 use rusqlite::Connection;
@@ -34,7 +34,7 @@ mod metrics;
 mod reqlog;
 mod routes;
 
-use dumpster_kit_mcp_auth::{McpAuth, McpAuthConfig};
+use dumpster_kit_mcp_auth::{McpAuth, McpAuthConfig, McpCaller};
 pub use dumpster_kit_oidc::OidcConfig;
 use dumpster_kit_oidc::{Oidc, SessionUser};
 use dumpster_kit_telemetry::Telemetry;
@@ -76,6 +76,9 @@ pub struct AppState {
     data_dir: Arc<PathBuf>,
     /// Pocket ID sign-in. When present it is the only way in; Access is not consulted.
     pub(crate) oidc: Option<Arc<Oidc>>,
+    /// The site's own origin, from `oidc`'s redirect URL ([`site_origin`]): what
+    /// [`own_origin_only`] compares a change with. `None` without `oidc`.
+    origin: Option<Arc<str>>,
     /// Cloudflare Access JWT validation state (JWKS cache + config), used only when `oidc` is
     /// absent — the transitional mode, and what the container harnesses run.
     pub(crate) access: Option<Arc<AccessState>>,
@@ -348,6 +351,45 @@ async fn sign_in_gate(
     resp
 }
 
+/// The scheme, host and port of Pocket ID's redirect URL, written as a browser writes `Origin`.
+fn site_origin(redirect_url: &str) -> anyhow::Result<Arc<str>> {
+    let origin = url::Url::parse(redirect_url)
+        .map_err(|e| anyhow::anyhow!("refusing to start: DUMPSTAR_OIDC_REDIRECT_URL: {e}"))?
+        .origin();
+    // An opaque origin serialises as `null`, which a sandboxed page sends too.
+    if !origin.is_tuple() {
+        anyhow::bail!("refusing to start: DUMPSTAR_OIDC_REDIRECT_URL has no host");
+    }
+    Ok(origin.ascii_serialization().into())
+}
+
+/// Refuse a change let in by the session cookie unless this site's own page sent it.
+/// `Origin` decides; without it, `Sec-Fetch-Site: same-origin`. Runs inside [`sign_in_gate`],
+/// where a [`SessionUser`] with no [`McpCaller`] is one the cookie let in; a verified bearer
+/// token carries both.
+async fn own_origin_only(
+    State(own): State<Option<Arc<str>>>,
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> Response {
+    let reads = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    let by_cookie = req.extensions().get::<SessionUser>().is_some()
+        && req.extensions().get::<McpCaller>().is_none();
+    let from_here = match req.headers().get(header::ORIGIN) {
+        Some(sent) => own
+            .as_deref()
+            .is_some_and(|own| sent.as_bytes() == own.as_bytes()),
+        None => req
+            .headers()
+            .get("sec-fetch-site")
+            .is_some_and(|v| v == "same-origin"),
+    };
+    if !reads && by_cookie && !from_here {
+        return (StatusCode::FORBIDDEN, "the request came from another site").into_response();
+    }
+    next.run(req).await
+}
+
 /// Resolve the signed-in user's tenant from their session's email, then serve the request as it.
 /// Runs inside [`sign_in_gate`], which put the [`SessionUser`] in the request.
 async fn session_tenant(
@@ -536,6 +578,11 @@ fn app(state: AppState, static_dir: PathBuf, data_dir: PathBuf) -> Router {
         .merge(state.oidc.as_ref().map(|o| o.router()).unwrap_or_default())
         .merge(mcp_routes.unwrap_or_default())
         .fallback(get(spa))
+        // One check over every route above, inside the gate so it sees who was let in.
+        .layer(middleware::from_fn_with_state(
+            state.origin.clone(),
+            own_origin_only,
+        ))
         .layer(middleware::from_fn_with_state(state_for_gate, sign_in_gate))
         // Outside the gate: a verified bearer puts the `SessionUser` the gate then lets through.
         .layer(middleware::from_fn_with_state(
@@ -602,6 +649,28 @@ const MCP_MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
 /// first request.
 pub async fn serve(cfg: ServeConfig) -> anyhow::Result<()> {
     reqlog::init_from_env();
+    let addr = SocketAddr::new(cfg.host, cfg.port);
+    let (static_dir, data_dir) = (cfg.static_dir.clone(), cfg.data_dir.clone());
+    let drain_timeout = cfg.drain_timeout;
+    let state = app_state(cfg).await?;
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    println!("dumpstar serving on http://{addr}");
+    // SIGTERM (what `systemctl stop` and `podman stop` send) starts a drain: new requests get 503,
+    // requests in flight finish, and the server exits when they have or the timeout passes.
+    let telemetry = state.metrics.telemetry().clone();
+    drain::serve_draining(
+        listener,
+        app(state, static_dir, data_dir),
+        drain::Drain::new(),
+        &telemetry,
+        drain_timeout,
+        shutdown_signal(),
+    )
+    .await
+}
+
+/// What [`serve`] serves from `cfg`: the catalog registry, sign-in and tenants.
+async fn app_state(cfg: ServeConfig) -> anyhow::Result<AppState> {
     // Idempotent shared-catalog convergence on startup. `dumpstar setup` and
     // the nightly `dumpstar-lake-derive shared` normally own shared schema —
     // the refresh used to be on that list and is not since pd-lunn, because
@@ -657,6 +726,10 @@ pub async fn serve(cfg: ServeConfig) -> anyhow::Result<()> {
             jwks_refetch_min: o.jwks_refetch_min,
         }),
         _ => None,
+    };
+    let origin = match &cfg.oidc {
+        Some(c) => Some(site_origin(&c.redirect_url)?),
+        None => None,
     };
     let oidc = match cfg.oidc {
         Some(mut c) => {
@@ -715,31 +788,17 @@ pub async fn serve(cfg: ServeConfig) -> anyhow::Result<()> {
         }
         None => None,
     };
-    let state = AppState {
+    Ok(AppState {
         tenants,
         registry,
         flags,
-        data_dir: Arc::new(cfg.data_dir.clone()),
+        data_dir: Arc::new(cfg.data_dir),
         oidc,
+        origin,
         access,
         mcp,
         metrics: metrics::Metrics::from_env(),
-    };
-    let addr = SocketAddr::new(cfg.host, cfg.port);
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    println!("dumpstar serving on http://{addr}");
-    // SIGTERM (what `systemctl stop` and `podman stop` send) starts a drain: new requests get 503,
-    // requests in flight finish, and the server exits when they have or the timeout passes.
-    let telemetry = state.metrics.telemetry().clone();
-    drain::serve_draining(
-        listener,
-        app(state, cfg.static_dir, cfg.data_dir),
-        drain::Drain::new(),
-        &telemetry,
-        cfg.drain_timeout,
-        shutdown_signal(),
-    )
-    .await
+    })
 }
 
 async fn shutdown_signal() {
@@ -820,6 +879,7 @@ mod tests {
             flags,
             data_dir: Arc::new(data_dir.clone()),
             oidc: None,
+            origin: None,
             access: Some(access),
             mcp: None,
             metrics: metrics::Metrics::disabled(),
@@ -1908,6 +1968,8 @@ mod tests {
             provider: FakeProvider,
             tenants_dir: PathBuf,
             jar: Vec<(String, String)>,
+            /// The origin of the redirect URL: what the site's own pages send.
+            origin: Arc<str>,
             /// Seconds the session clock runs ahead of the wall clock.
             clock_offset: Arc<std::sync::atomic::AtomicI64>,
             _dir: tempfile::TempDir,
@@ -1920,17 +1982,22 @@ mod tests {
 
             /// As [`Site::new`], with `extra_sql` run against the seeded catalog first.
             async fn with_catalog(handles: &[&str], extra_sql: &str) -> Self {
-                Self::build(handles, extra_sql, None, None).await
+                Self::build(handles, extra_sql, None, None, true).await
             }
 
             /// As [`Site::new`], with a second `/api` audience configured.
             async fn with_api_audience(handles: &[&str], api_resource: &str) -> Self {
-                Self::build(handles, "", Some(api_resource), None).await
+                Self::build(handles, "", Some(api_resource), None, true).await
             }
 
             /// As [`Site::new`], with Pocket ID's registered redirect URL set to `redirect_url`.
             async fn with_redirect(handles: &[&str], redirect_url: &str) -> Self {
-                Self::build(handles, "", None, Some(redirect_url)).await
+                Self::build(handles, "", None, Some(redirect_url), true).await
+            }
+
+            /// As [`Site::with_redirect`], serving no `/mcp` and so reading no bearer token.
+            async fn without_mcp(handles: &[&str], redirect_url: &str) -> Self {
+                Self::build(handles, "", None, Some(redirect_url), false).await
             }
 
             async fn build(
@@ -1938,6 +2005,7 @@ mod tests {
                 extra_sql: &str,
                 api_resource: Option<&str>,
                 redirect_url: Option<&str>,
+                serve_mcp: bool,
             ) -> Self {
                 let dir = tempfile::tempdir().unwrap();
                 let shared = seed(dir.path());
@@ -1978,6 +2046,7 @@ mod tests {
                 cfg.bypass_paths
                     .extend(MCP_BYPASS_PATHS.iter().map(|p| p.to_string()));
                 let (issuer, group) = (cfg.issuer.clone(), cfg.required_group.clone());
+                let origin = site_origin(&cfg.redirect_url).unwrap();
                 let clock_offset = Arc::new(std::sync::atomic::AtomicI64::new(0));
                 let offset = clock_offset.clone();
                 let oidc = Oidc::discover_with_clock(
@@ -2036,8 +2105,9 @@ mod tests {
                     flags,
                     data_dir: Arc::new(dir.path().to_path_buf()),
                     oidc: Some(oidc),
+                    origin: Some(origin.clone()),
                     access: None,
-                    mcp: Some(McpMount {
+                    mcp: serve_mcp.then_some(McpMount {
                         auth,
                         tools,
                         resolver,
@@ -2051,13 +2121,17 @@ mod tests {
                     provider,
                     tenants_dir,
                     jar: vec![],
+                    origin,
                     clock_offset,
                     _dir: dir,
                 }
             }
 
+            /// A request from the site's own page.
             async fn send(&mut self, method: &str, uri: &str, body: Option<&str>) -> Response {
-                self.send_with(method, uri, body, &[]).await
+                let origin = self.origin.clone();
+                self.send_with(method, uri, body, &[("origin", &*origin)])
+                    .await
             }
 
             /// As [`Site::send`], with request `headers`. A request that says
@@ -2978,6 +3052,7 @@ mod tests {
                 flags: Arc::new(Vec::new()),
                 data_dir: Arc::new(dir.path().to_path_buf()),
                 oidc: None,
+                origin: None,
                 access: Some(fx.access.clone()),
                 mcp: None,
                 metrics: metrics::Metrics::disabled(),
@@ -3024,6 +3099,7 @@ mod tests {
                 flags: Arc::new(Vec::new()),
                 data_dir: Arc::new(dir.path().to_path_buf()),
                 oidc: None,
+                origin: None,
                 access: Some(fx.access.clone()),
                 mcp: None,
                 metrics: metrics::Metrics::disabled(),
@@ -3488,6 +3564,25 @@ mod tests {
             paths
         }
 
+        /// The URIs a registered route literal can answer on: its parameters filled in, at
+        /// `/api` and, for the collection module, under `/api/collection`.
+        fn request_uris(path: &str) -> [String; 2] {
+            let concrete = path.replace("{printing_id}", "x").replace(['{', '}'], "");
+            let concrete = concrete
+                .split('/')
+                .map(|seg| {
+                    if seg == "id" || seg == "set" || seg == "number" || seg == "code" {
+                        "1"
+                    } else {
+                        seg
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            let tail = if concrete == "/" { "" } else { &concrete };
+            [format!("/api{tail}"), format!("/api/collection{tail}")]
+        }
+
         /// A request carrying no credential at all, to `uri` with `method`.
         async fn tokenless(router: &Router, method: &str, uri: &str) -> Response {
             router
@@ -3523,28 +3618,8 @@ mod tests {
                 if PUBLIC_API_ROUTES.contains(&path.as_str()) {
                     continue;
                 }
-                let concrete = path.replace("{printing_id}", "x").replace(['{', '}'], "");
-                let concrete = concrete
-                    .split('/')
-                    .map(|seg| {
-                        if seg == "id" || seg == "set" || seg == "number" || seg == "code" {
-                            "1"
-                        } else {
-                            seg
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("/");
-                // A route is mounted either at `/api` or, for the collection
-                // module, under `/api/collection`.
                 let mut rejected = false;
-                for prefix in ["", "/collection"] {
-                    let tail = if concrete == "/" {
-                        ""
-                    } else {
-                        concrete.as_str()
-                    };
-                    let uri = format!("/api{prefix}{tail}");
+                for uri in request_uris(&path) {
                     for method in ["GET", "POST", "PUT", "DELETE", "PATCH"] {
                         let resp = tokenless(&router, method, &uri).await;
                         let status = resp.status();
@@ -3798,6 +3873,224 @@ mod tests {
                 StatusCode::UNAUTHORIZED,
                 "public route too: a bad token is not ignored"
             );
+        }
+
+        // ---- Changes from another site (sp-qysfpr) -------------------------
+
+        /// What `serve` is configured with is where the own origin comes from.
+        #[test_id(t9bf6ke)]
+        #[tokio::test]
+        async fn serve_takes_the_own_origin_from_the_redirect_url() {
+            let dir = tempfile::tempdir().unwrap();
+            let shared = seed(dir.path());
+            let tenants_dir = dir.path().join("tenants");
+            std::fs::create_dir_all(&tenants_dir).unwrap();
+            let registry_db = dir.path().join("registry.sqlite");
+            dumpstar_db::open_registry(&registry_db).unwrap();
+            let provider =
+                FakeProvider::start_with_redirect("https://star.dumpster.test/auth/callback").await;
+            let state = app_state(ServeConfig {
+                tenants_dir,
+                registry_db,
+                shared_db: shared,
+                static_dir: dir.path().join("static"),
+                data_dir: dir.path().to_path_buf(),
+                host: IpAddr::from([127, 0, 0, 1]),
+                port: 0,
+                oidc: Some(provider.config()),
+                access: None,
+                mcp_resource: None,
+                api_resource: None,
+                drain_timeout: std::time::Duration::ZERO,
+            })
+            .await
+            .unwrap();
+            assert_eq!(state.origin.as_deref(), Some("https://star.dumpster.test"));
+        }
+
+        const OWN_REDIRECT: &str = "https://star.dumpster.test/auth/callback";
+        const OWN_ORIGIN: &str = "https://star.dumpster.test";
+        const SIBLING_ORIGIN: &str = "https://sibling.dumpster.test";
+        const CHANGING_METHODS: [&str; 4] = ["POST", "PUT", "DELETE", "PATCH"];
+
+        /// The headers of a change that did not come from the site's own page.
+        const NOT_OWN: &[&[(&str, &str)]] = &[
+            &[("origin", SIBLING_ORIGIN)],
+            &[("origin", "https://elsewhere.test")],
+            &[("origin", "http://star.dumpster.test")],
+            &[("origin", "https://star.dumpster.test:8443")],
+            &[("origin", "null")],
+            &[],
+            &[("sec-fetch-site", "same-site")],
+            // `Origin` decides over `Sec-Fetch-Site`.
+            &[
+                ("origin", SIBLING_ORIGIN),
+                ("sec-fetch-site", "same-origin"),
+            ],
+            // The request's `Host` is not where the own origin comes from.
+            &[
+                ("origin", SIBLING_ORIGIN),
+                ("host", "sibling.dumpster.test"),
+            ],
+        ];
+
+        /// Every row of every table of every tenant database.
+        fn tenant_rows(tenants_dir: &std::path::Path) -> Vec<String> {
+            let mut out = Vec::new();
+            for entry in std::fs::read_dir(tenants_dir).unwrap() {
+                let file = entry.unwrap().path();
+                if file.extension().is_none_or(|e| e != "sqlite") {
+                    continue;
+                }
+                let c = Connection::open(&file).unwrap();
+                let tables: Vec<String> = c
+                    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+                    .unwrap()
+                    .query_map([], |r| r.get(0))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                for table in tables {
+                    let mut stmt = c.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
+                    let n = stmt.column_count();
+                    let mut rows = stmt.query([]).unwrap();
+                    while let Some(row) = rows.next().unwrap() {
+                        let cells: Vec<_> = (0..n)
+                            .map(|i| row.get::<_, rusqlite::types::Value>(i).unwrap())
+                            .collect();
+                        out.push(format!("{table} {cells:?}"));
+                    }
+                }
+            }
+            out.sort();
+            out
+        }
+
+        /// A signed-in change to any route from anywhere but the site's own page is a 403 and
+        /// changes nothing; from its own page the same request reaches the route.
+        #[test_id(t7qk2mx)]
+        #[tokio::test]
+        async fn a_signed_in_change_must_come_from_the_sites_own_origin() {
+            let mut site = Site::with_redirect(&["alice"], OWN_REDIRECT).await;
+            site.sign_in(member("alice@example.com")).await;
+            for (uri, body) in [
+                ("/api/collection", ADD_CARD),
+                ("/api/deck-groups", r#"{"name":"group"}"#),
+                ("/api/decks", r#"{"name":"deck","group":"group"}"#),
+            ] {
+                let r = site.send("POST", uri, Some(body)).await;
+                assert_eq!(r.status(), StatusCode::CREATED, "{uri}");
+            }
+            let before = tenant_rows(&site.tenants_dir);
+            assert!(before.iter().any(|r| r.starts_with("decks ")));
+
+            // A public route lets nobody in by cookie, so there is nothing to refuse there.
+            let uris: Vec<String> = registered_route_paths()
+                .iter()
+                .filter(|p| !PUBLIC_API_ROUTES.contains(&p.as_str()))
+                .flat_map(|p| request_uris(p))
+                .collect();
+            assert!(uris.len() > 80, "the route scan found too few routes");
+            for headers in NOT_OWN {
+                for uri in &uris {
+                    for method in CHANGING_METHODS {
+                        let r = site.send_with(method, uri, None, headers).await;
+                        assert_eq!(
+                            r.status(),
+                            StatusCode::FORBIDDEN,
+                            "{method} {uri} {headers:?}"
+                        );
+                    }
+                }
+            }
+            assert_eq!(tenant_rows(&site.tenants_dir), before);
+            // Reading is not a change.
+            for method in ["GET", "HEAD", "OPTIONS"] {
+                let r = site
+                    .send_with(method, "/api/decks", None, &[("origin", SIBLING_ORIGIN)])
+                    .await;
+                assert_ne!(r.status(), StatusCode::FORBIDDEN, "{method}");
+            }
+
+            for headers in [
+                [("origin", OWN_ORIGIN)],
+                [("sec-fetch-site", "same-origin")],
+            ] {
+                for uri in &uris {
+                    for method in CHANGING_METHODS {
+                        let r = site.send_with(method, uri, None, &headers).await;
+                        assert_ne!(
+                            r.status(),
+                            StatusCode::FORBIDDEN,
+                            "{method} {uri} {headers:?}"
+                        );
+                    }
+                }
+            }
+        }
+
+        /// A verified token needs no `Origin`, with or without the cookie beside it, and
+        /// sign-out is not a change this check covers.
+        #[test_id(t3nd8wv)]
+        #[tokio::test]
+        async fn tokens_and_sign_out_need_no_origin() {
+            let mut site = Site::with_redirect(&["alice"], OWN_REDIRECT).await;
+            let token = site.token_for("alice@example.com");
+            let (s, body) = site
+                .api(
+                    Some(&token),
+                    "POST",
+                    "/api/decks",
+                    Some(r#"{"name":"by-token"}"#),
+                )
+                .await;
+            assert_eq!(s, StatusCode::CREATED, "{body}");
+            let made = site
+                .tool(&token, "create_group", json!({ "name": "by-tool" }))
+                .await;
+            assert!(made.is_ok(), "{made:?}");
+
+            site.sign_in(member("alice@example.com")).await;
+            let bearer = format!("Bearer {token}");
+            let r = site
+                .send_with(
+                    "POST",
+                    "/api/collection",
+                    Some(ADD_CARD),
+                    &[("authorization", &bearer)],
+                )
+                .await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+
+            let out = site
+                .send_with("POST", "/auth/logout", None, &[("origin", SIBLING_ORIGIN)])
+                .await;
+            assert!(out.status().is_redirection());
+            assert_eq!(
+                site.get("/api/collection").await.status(),
+                StatusCode::UNAUTHORIZED
+            );
+        }
+
+        /// Where no `/mcp` is served the `Authorization` header is not read, so the cookie is
+        /// what lets the request in and the check applies.
+        #[test_id(t5hx4rc)]
+        #[tokio::test]
+        async fn an_unread_authorization_header_does_not_exempt_a_cookie_request() {
+            let mut site = Site::without_mcp(&["alice"], OWN_REDIRECT).await;
+            site.sign_in(member("alice@example.com")).await;
+            let r = site
+                .send_with(
+                    "POST",
+                    "/api/collection",
+                    Some(ADD_CARD),
+                    &[
+                        ("authorization", "Bearer made-up"),
+                        ("origin", SIBLING_ORIGIN),
+                    ],
+                )
+                .await;
+            assert_eq!(r.status(), StatusCode::FORBIDDEN);
         }
 
         // ---- Agent tools at /mcp (sp-cuhb3r) -------------------------------

@@ -710,6 +710,10 @@ Sessions last 30 days, renewed on use (any request made more than a day after th
 issued gets a fresh one); `DUMPSTAR_OIDC_SESSION_TTL_SECS` is left unset. A sign-in started from
 `http://` is sent on to the redirect URL's https origin and completes there (sp-fjrnga).
 
+A change (any method but GET, HEAD and OPTIONS) let in by the session cookie must come from the
+redirect URL's origin (scheme, host, port): its `Origin`, or `Sec-Fetch-Site: same-origin` when it
+sends none; anything else is a 403. A request with a verified access token needs neither.
+
 Setting **any** `DUMPSTAR_OIDC_*` variable selects this mode and then all of them are required.
 In it every path needs a session except `/health`, `/api/backup-status` and `/auth/*`; a page
 without one is sent to Pocket ID, an `/api` call is a 401, and a signed-in user outside

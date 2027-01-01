@@ -25,6 +25,8 @@ serde_json.workspace = true
 ts-rs.workspace = true
 # Reads a bearer token's unverified `aud` to pick the verifier for it.
 base64 = "0.22"
+# The site's own origin, from the OIDC redirect URL.
+url = "2"
 
 [dev-dependencies]
 spira-test-id = { path = "../spira-test-id" }
@@ -42,4 +44,3 @@ brotli.workspace = true
 # RSA key generation and PEM export for the in-process JWKS test server.
 rsa = { version = "0.9", features = ["pem"] }
 # Base64url encoding for JWK construction.
-url = "2"

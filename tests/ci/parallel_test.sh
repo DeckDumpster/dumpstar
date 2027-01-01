@@ -391,6 +391,25 @@ check "and counted in the summary" "1" \
 	"$(printf '%s\n' "$out" | grep -c 'held by the disk floor')"
 
 # ---------------------------------------------------------------------------
+log "5a. A gate that ended before the runner waited for it is still harvested"
+
+# The floor stub holds the second dispatch until the first gate's process has
+# ended, so the shell has collected it before the runner asks which gate is done.
+cat >"${WORK}/ended-stub.sh" <<EOF
+#!/usr/bin/env bash
+[ -e "${WORK}/first.asked" ] || { : >"${WORK}/first.asked"; exit 0; }
+for _ in \$(seq 600); do [ -s "${WORK}/first.pid" ] && break; sleep 0.05; done
+python3 "${REPO_DIR}/deploy/pid-wait.py" "\$(cat "${WORK}/first.pid")" 30
+EOF
+
+body="dumpstar_par_add first bash -c 'echo \$PPID > ${WORK}/first.pid; exit 3'"$'\n'
+body+="dumpstar_par_add second true"$'\n'
+out="$(DUMPSTAR_PAR_DISKCHECK="${WORK}/ended-stub.sh" DUMPSTAR_CI_JOBS=2 drive "$body")"
+
+check "the run reports its status" "1" "$(rc_of "$out")"
+check "and names the gate that had already ended" "first" "$(failed_of "$out")"
+
+# ---------------------------------------------------------------------------
 log "5b. A background job the CALLER started is not mistaken for a gate"
 
 # Found live, not by reading: a verification harness kept a background job of

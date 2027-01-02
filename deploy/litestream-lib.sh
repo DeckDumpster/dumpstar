@@ -179,5 +179,5 @@ tenants_on_volume() {
 # Callers may override for a one-off experiment (`LITESTREAM_IMAGE=… bash
 # tests/litestream/run.sh`); nothing under deploy/ or tests/ may HARDCODE
 # another value, which is what the gate asserts.
-DUMPSTAR_LITESTREAM_VERSION="0.5.17"
+DUMPSTAR_LITESTREAM_VERSION="0.5.22"
 DUMPSTAR_LITESTREAM_IMAGE="docker.io/litestream/litestream:${DUMPSTAR_LITESTREAM_VERSION}"

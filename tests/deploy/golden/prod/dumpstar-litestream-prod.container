@@ -28,7 +28,7 @@ OnFailure=dumpstar-alert@%n.service
 # the same reason: `:latest` moved 0.5.16 -> 0.5.17 under this box on
 # 2026-08-31 and deleted the log line deploy/backup-check.sh judges every tenant
 # from (pd-pfxf). Bump both, or the gate fails in under a second.
-Image=docker.io/litestream/litestream:0.5.17
+Image=docker.io/litestream/litestream:0.5.22
 Exec=replicate -config /etc/litestream.yml
 # Run as container-root so (under rootless Podman) it maps to the invoking user
 # — matching the app's ownership of tenants/*.sqlite + the mounted creds.
